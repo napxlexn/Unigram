@@ -230,6 +230,58 @@ namespace Telegram.Services.Settings
         Softer
     }
 
+    /// <summary>
+    /// What the glass does while its window is not the active one - next to a game, mostly.
+    /// </summary>
+    public enum GlassInactiveEffects
+    {
+        // Everything keeps going.
+        Always,
+        // The rim animations and the pointer effects stop until the window is active again.
+        PauseAnimations,
+        // As above, and the glows and the window's live blur are dropped too.
+        Economy
+    }
+
+    /// <summary>
+    /// The colour of what lies on the glass: the theme's, or light or dark as the glass itself is,
+    /// so that dark glass on the light theme does not carry black text.
+    /// </summary>
+    public enum GlassTextMode
+    {
+        Auto,
+        Theme
+    }
+
+    /// <summary>
+    /// The date and service pills: dark as Telegram has them whatever the theme, or the glass's.
+    /// </summary>
+    public enum ServicePillStyle
+    {
+        Dark,
+        Glass
+    }
+
+    /// <summary>
+    /// The rim of light glass on the light theme: the white edge of the glass, or a faint dark
+    /// line that keeps a floating capsule's outline on a white page.
+    /// </summary>
+    public enum LightThemeRim
+    {
+        Light,
+        DarkOutline
+    }
+
+    /// <summary>
+    /// The text on the retro terminals: white with a halo of the phosphor's colour, or in the
+    /// phosphor's colour itself, as a monochrome screen.
+    /// </summary>
+    public enum TerminalText
+    {
+        WhiteGlow,
+        Phosphor
+    }
+
     public enum AccentShade
     {
         Default,
@@ -1120,6 +1172,57 @@ namespace Telegram.Services.Settings
         {
             get => _blurIntensity ??= Math.Clamp(GetValueOrDefault("BlurIntensity", 60), 0, 100);
             set => AddOrUpdateValue(ref _blurIntensity, "BlurIntensity", Math.Clamp(value, 0, 100));
+        }
+
+        private static int? _inactiveEffects;
+        public GlassInactiveEffects InactiveEffects
+        {
+            get => (GlassInactiveEffects)(_inactiveEffects ??= GetValueOrDefault("InactiveEffects", (int)GlassInactiveEffects.PauseAnimations));
+            set => AddOrUpdateValue(ref _inactiveEffects, "InactiveEffects", (int)value);
+        }
+
+        private static int? _glassText;
+        public GlassTextMode GlassText
+        {
+            get => (GlassTextMode)(_glassText ??= GetValueOrDefault("GlassText", (int)GlassTextMode.Auto));
+            set => AddOrUpdateValue(ref _glassText, "GlassText", (int)value);
+        }
+
+        private static int? _servicePills;
+        public ServicePillStyle ServicePills
+        {
+            get => (ServicePillStyle)(_servicePills ??= GetValueOrDefault("ServicePills", (int)ServicePillStyle.Dark));
+            set => AddOrUpdateValue(ref _servicePills, "ServicePills", (int)value);
+        }
+
+        // How much the glass behind text - the headers, the footer, the composer - tones down
+        // bright content under it: 0 none, 1 some, 2 a lot.
+        private static int? _panelReadability;
+        public int PanelReadability
+        {
+            get => _panelReadability ??= Math.Clamp(GetValueOrDefault("PanelReadability", 1), 0, 2);
+            set => AddOrUpdateValue(ref _panelReadability, "PanelReadability", Math.Clamp(value, 0, 2));
+        }
+
+        private static int? _lightThemeRim;
+        public LightThemeRim LightThemeRim
+        {
+            get => (LightThemeRim)(_lightThemeRim ??= GetValueOrDefault("LightThemeRim", (int)LightThemeRim.Light));
+            set => AddOrUpdateValue(ref _lightThemeRim, "LightThemeRim", (int)value);
+        }
+
+        private static int? _terminalText;
+        public TerminalText TerminalText
+        {
+            get => (TerminalText)(_terminalText ??= GetValueOrDefault("TerminalText", (int)TerminalText.WhiteGlow));
+            set => AddOrUpdateValue(ref _terminalText, "TerminalText", (int)value);
+        }
+
+        private static bool? _rimOnService;
+        public bool RimOnService
+        {
+            get => _rimOnService ??= GetValueOrDefault("RimOnService", true);
+            set => AddOrUpdateValue(ref _rimOnService, "RimOnService", value);
         }
 
         /// <summary>

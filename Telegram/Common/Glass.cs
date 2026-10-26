@@ -142,6 +142,79 @@ namespace Telegram.Common
             new(RimHover.All, "Усе разом"),
         };
 
+        public static List<SettingsOptionItem<GlassInactiveEffects>> InactiveEffectsOptions => new()
+        {
+            new(GlassInactiveEffects.Always, "Як завжди"),
+            new(GlassInactiveEffects.PauseAnimations, "Зупиняти анімації"),
+            new(GlassInactiveEffects.Economy, "Економний режим"),
+        };
+
+        public static List<SettingsOptionItem<GlassTextMode>> GlassTextOptions => new()
+        {
+            new(GlassTextMode.Auto, "Під колір скла"),
+            new(GlassTextMode.Theme, "Як у темі"),
+        };
+
+        public static List<SettingsOptionItem<ServicePillStyle>> ServicePillOptions => new()
+        {
+            new(ServicePillStyle.Dark, "Завжди темні"),
+            new(ServicePillStyle.Glass, "Як у скла"),
+        };
+
+        public static List<SettingsOptionItem<int>> PanelReadabilityOptions => new()
+        {
+            new(0, "Звичайна"),
+            new(1, "Підвищена"),
+            new(2, "Максимальна"),
+        };
+
+        public static List<SettingsOptionItem<LightThemeRim>> LightThemeRimOptions => new()
+        {
+            new(LightThemeRim.Light, "Світлий відблиск"),
+            new(LightThemeRim.DarkOutline, "Темний контур"),
+        };
+
+        public static List<SettingsOptionItem<TerminalText>> TerminalTextOptions => new()
+        {
+            new(TerminalText.WhiteGlow, "Білий із сяйвом"),
+            new(TerminalText.Phosphor, "Кольором люмінофору"),
+        };
+
+        /// <summary>
+        /// The theme for what lies on a kind of glass: Dark when the glass is dark enough that the
+        /// light theme's black text would vanish on it, Light when it is light enough on the dark
+        /// theme, Default where the theme's own colours read well - and always Default when the
+        /// setting says to keep the theme's. Judged by the tint alone: what is behind the glass
+        /// changes all the time, the tint is what the glass adds to it.
+        /// </summary>
+        public static Windows.UI.Xaml.ElementTheme ContentTheme(GlassKind kind, bool dark)
+        {
+            if (AppSettings.Appearance.GlassText == GlassTextMode.Theme)
+            {
+                return Windows.UI.Xaml.ElementTheme.Default;
+            }
+
+            var spec = Resolve(kind, dark);
+            if (spec.IsOriginal || spec.Tint is not Color tint || tint.A < 0x40)
+            {
+                return Windows.UI.Xaml.ElementTheme.Default;
+            }
+
+            var luminance = (0.2126 * tint.R + 0.7152 * tint.G + 0.0722 * tint.B) / 255;
+
+            if (!dark && luminance < 0.3 && tint.A >= 0x80)
+            {
+                return Windows.UI.Xaml.ElementTheme.Dark;
+            }
+
+            if (dark && luminance > 0.7 && tint.A >= 0x40)
+            {
+                return Windows.UI.Xaml.ElementTheme.Light;
+            }
+
+            return Windows.UI.Xaml.ElementTheme.Default;
+        }
+
         private static readonly Color Green = Color.FromArgb(0xFF, 0x4C, 0xFF, 0x7A);
         private static readonly Color AmberColor = Color.FromArgb(0xFF, 0xFF, 0xB0, 0x3A);
         private static readonly Color Warm = Color.FromArgb(0xFF, 0xFF, 0xE0, 0xA8);

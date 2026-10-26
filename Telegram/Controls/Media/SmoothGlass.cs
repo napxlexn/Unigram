@@ -49,7 +49,9 @@ namespace Telegram.Controls.Media
         /// <param name="bubble">A message bubble, which may have a rim of its own.</param>
         /// <param name="rimOnly">Only the rim and what the pointer does to it, over an element that
         /// draws its own glass - a reaction capsule.</param>
-        public static void Attach(Border host, GlassKind kind, bool dark, Color? tint = null, bool fill = true, bool rim = true, bool bubble = false, bool rimOnly = false)
+        /// <param name="panel">Glass that text is read against - a header, the footer, the composer:
+        /// it tones down bright content under it as much as the readability setting asks.</param>
+        public static void Attach(Border host, GlassKind kind, bool dark, Color? tint = null, bool fill = true, bool rim = true, bool bubble = false, bool rimOnly = false, bool panel = false)
         {
             Detach(host);
 
