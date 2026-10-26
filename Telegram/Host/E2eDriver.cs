@@ -296,6 +296,30 @@ namespace Telegram.Host
                         return "ok " + toggle.IsChecked;
                     }
 
+                case "switch":
+                    {
+                        // A ToggleSwitch, as "check" sets a CheckBox; "?" only reads it.
+                        var toggle = Find<ToggleSwitch>(root, parts[2]);
+                        if (parts[1] != "?")
+                        {
+                            toggle.IsOn = parts[1] == "1";
+                        }
+
+                        return "ok " + toggle.IsOn;
+                    }
+
+                case "controls":
+                    return Controls(root);
+
+                case "settings-snapshot":
+                    return SettingsSnapshot(parts.Length > 1 ? parts[1] : "settings");
+
+                case "settings-diff":
+                    return SettingsCompare(parts.Length > 1 ? parts[1] : "settings", restore: false);
+
+                case "settings-restore":
+                    return SettingsCompare(parts.Length > 1 ? parts[1] : "settings", restore: true);
+
                 case "color":
                     {
                         // An own message colour, as the appearance page's picker sets it.
