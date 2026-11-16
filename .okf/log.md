@@ -1,5 +1,11 @@
 # Directory Update Log
 
+## 2026-11-16
+* **update**: W6: GlassHub 'For all monitors' checkbox on the appearance page (GlassHubAllMonitors, default on, shown only while GlassHub takes the changes: AppearanceSettings.IsGlassHubLinked); edits.json carries allMonitors (contract K5); texts uk/en by LocaleService
+
+## 2026-11-13
+* **update**: GlassHub bridge (Host/GlassHub.cs): opacity, material, rim intensity from and to GlassHub; window tint, corners and DWM border from GlassHub; edits/pulse in LocalState; live check 15/15
+
 ## 2026-10-25
 * **update**: Reaction capsules' rim now drawn by SmoothGlass (style, smoothing, light, animation, hover, width apply); composer outline in bar/fading styles follows rim-on-panels; e2e check ? is read-only
 * **update**: Resize drag: content laid out only when the pointer rests (150 ms) or lets go; frame follows the pointer freely

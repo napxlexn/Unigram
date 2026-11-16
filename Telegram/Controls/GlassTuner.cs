@@ -102,19 +102,55 @@ namespace Telegram.Controls
             Content = _surface;
             UpdateBackground();
 
-            GlassTuning.Changed += OnChanged;
-            AppearanceSettings.PaneMaterialChanged += OnPaneMaterialChanged;
             ActualThemeChanged += (s, e) => UpdateBackground();
-            Unloaded += (s, e) =>
+            Loaded += OnLoaded;
+            Unloaded += OnUnloaded;
+        }
+
+        // Subscribed while in the window. Each is taken off before it is added, and an Unloaded
+        // that arrives after the next Loaded leaves them be, so neither order loses one.
+        private void OnLoaded(object sender, RoutedEventArgs e)
+        {
+            GlassTuning.Changed -= OnChanged;
+            GlassTuning.Changed += OnChanged;
+            AppearanceSettings.PaneMaterialChanged -= OnPaneMaterialChanged;
+            AppearanceSettings.PaneMaterialChanged += OnPaneMaterialChanged;
+            AppearanceSettings.GlassHeaderChanged -= OnGlassHeaderChanged;
+            AppearanceSettings.GlassHeaderChanged += OnGlassHeaderChanged;
+        }
+
+        private void OnUnloaded(object sender, RoutedEventArgs e)
+        {
+            if (IsLoaded)
             {
-                GlassTuning.Changed -= OnChanged;
-                AppearanceSettings.PaneMaterialChanged -= OnPaneMaterialChanged;
-            };
+                return;
+            }
+
+            GlassTuning.Changed -= OnChanged;
+            AppearanceSettings.PaneMaterialChanged -= OnPaneMaterialChanged;
+            AppearanceSettings.GlassHeaderChanged -= OnGlassHeaderChanged;
         }
 
         private void OnPaneMaterialChanged(object sender, EventArgs e)
         {
             this.BeginOnUIThread(UpdateBackground);
+        }
+
+        // The appearance page writes the same settings some rows are bound to - the composer's
+        // and the chat header's style, glass and sliders - and raises this once it has. The rows
+        // read them again: cheap getters, and a row shown its own value changes nothing.
+        private void OnGlassHeaderChanged(object sender, EventArgs e)
+        {
+            this.BeginOnUIThread(() =>
+            {
+                foreach (var parameter in GlassTuning.All)
+                {
+                    if (parameter.IsBound)
+                    {
+                        Show(parameter.Key);
+                    }
+                }
+            });
         }
 
         /// <summary>
@@ -256,15 +292,17 @@ namespace Telegram.Controls
         // From a slider of this window, a reset, or another tuner: the row shows what is stored.
         private void OnChanged(object sender, string key)
         {
-            this.BeginOnUIThread(() =>
+            this.BeginOnUIThread(() => Show(key));
+        }
+
+        private void Show(string key)
+        {
+            if (_rows.TryGetValue(key, out var row) && GlassTuning.Find(key) is GlassTuning.Parameter parameter)
             {
-                if (_rows.TryGetValue(key, out var row) && GlassTuning.Find(key) is GlassTuning.Parameter parameter)
-                {
-                    var value = GlassTuning.Get(key);
-                    row.Value.Text = parameter.Format(value);
-                    row.Show(value);
-                }
-            });
+                var value = GlassTuning.Get(key);
+                row.Value.Text = parameter.Format(value);
+                row.Show(value);
+            }
         }
 
         private void ResetAll_Click(object sender, RoutedEventArgs e)

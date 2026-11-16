@@ -82,7 +82,9 @@ namespace Telegram.Services.Settings
             var input = "Скло над полем вводу й кнопкою каналу (стиль «Скло з переходом»)";
             var header = "Скло шапки чату (стиль «Скло з переходом»)";
 
-            var glass = Glass.Options;
+            // The composer and the chat header draw the original kind as matte glass, the glass
+            // they had before there was a choice; named so, as on the appearance page.
+            var glass = Glass.OptionsWithOriginal("Типове (матове)");
             var glassNames = glass.ConvertAll(x => x.Text).ToArray();
 
             // The styles and kinds of glass, as the appearance page has them: the chat's whole
@@ -108,7 +110,7 @@ namespace Telegram.Services.Settings
             };
             all.AddRange(Shape(Input, input));
 
-            all.Add(Kind(header, "ChatHeaderStyle", "Стиль шапки чату", new[] { "Оригінал", "Суцільна", "Скло з переходом", "Капсула" }, () => (int)appearance.ChatHeaderStyle, x => appearance.ChatHeaderStyle = (ChatHeaderStyle)x));
+            all.Add(Kind(header, "ChatHeaderStyle", "Стиль шапки чату", new[] { "Оригінал", "Скляна смуга", "Скло з переходом", "Капсула" }, () => (int)appearance.ChatHeaderStyle, x => appearance.ChatHeaderStyle = (ChatHeaderStyle)x));
             all.Add(Kind(header, "ChatHeaderGlass", "Вид скла шапки", glassNames, () => IndexOf(appearance.ChatHeaderGlass), x => appearance.ChatHeaderGlass = glass[x].Value));
             all.Add(new(header, Header + ".Blur", "Сила розмиття", 0, 200, 5, 100, Percent));
             all.Add(new(header, Header + ".Fade", "Висота переходу під шапкою", 0, 160, 1, 32, Pixels));

@@ -114,3 +114,17 @@ UI: блок «Прозорість» у `Views/Settings/SettingsAppearancePage.
 - Краї колонки під капсулою поля вводу (2026-10-24): вміст біля країв проходив повз заокруглені верхні кути панелі й обрізався по дузі поза склом. Тепер колонка повідомлень лежить під прямою частиною верху панелі: у широкому вікні `Footer.MaxWidth` = 1000 + 2·радіус (панель ширша за колонку на радіус з кожного боку), у вузькому — `Messages.Padding` зліва й справа на радіус (разом із `MessagesStickyPhoto`). Перераховується при зміні ширини (`MessagesRoot_SizeChanged`) і після `UpdateTextAreaRadius`.
 - Іконки налаштувань скла (2026-10-24): кожен наш рядок на сторінці «Вигляд» має власну іконку (раніше спільні `EA89`, `E9E8`, `E9EB`). 33 іконки Fluent додано в `Telegram.ttf` через маніфест `Tools/IconFont/icons.json` (коди U+F7A8–U+F7C8; `python -m iconfont build`, `check`, `verify --reference` — 703 старі гліфи без змін), дзеркальні бульбашки для вихідних — локальні SVG `tl_fluent_chat(_empty)_mirrored_20_regular` (U+F7C9–U+F7CA). Константи — в `Icons.cs`. Заокруглення — `bezier_curve_square`, товщина обідка — `line_thickness` (квадрати схожі на прапорець). «Повернути все до загального» мав неіснуючий `E777` → `E7A7`.
 - Демонстрація пакетів іконок: https://claude.ai/artifact/Xic9QDUHK7UC1h9KBKPrqb — оригінал, скло, дзеркало, кольорові плитки, рідке скло, неон на іконках меню, «Вигляду» й чату; вибір користувача ще не зроблено.
+
+## GlassHub (13.11.2026)
+`Host/GlassHub.cs` — міст до GlassHub (D:\GlassHub, спільна панель скла для всіх наших скінів). Раз на 1,5 с читає
+`%APPDATA%\GlassHub\resolved.json`, бере значення для монітора, на якому головне вікно (центр GetWindowRect, PMv2 —
+фізичні пікселі), і кладе їх туди, звідки скло вікна вже читає: `BackgroundOpacity`, `WindowMaterial`
+(mica → розмиття: Win32-хост Mica не має), `SharedRim.Intensity` (= «край скла», 0–100); тон вікна, кути
+(DWMWA_WINDOW_CORNER_PREFERENCE, власний радіус → стандартні) і ободок (DWMWA_BORDER_COLOR: system / none — безшовно /
+свій колір) — перекриття в `WindowBackdrop`, лише з GlassHub. Без GlassHub нічого не змінюється.
+Зміни на сторінці «Оформлення» йдуть назад — `LocalState\GlassHub\edits.json` (MSIX: нове в %APPDATA% віртуалізується,
+агент того не побачить), пульс — `LocalState\GlassHub\pulse.json`. Після зовнішньої зміни — тематичний прохід
+(`NightModeService.Update`) і `AppearanceSettings.ExternalChanged`, щоб відкрита сторінка показала нове, а не записала
+старе. Правила узгодження — як `HubSync` у DiscordGlass (там юніт-тести). Перевірка — `D:\GlassHub\e2e\unigram.mjs`.
+Після збірки: `editbin /SUBSYSTEM:WINDOWS` для Telegram.exe; запуск — активацією пакета з аргументами
+(`D:\GlassHub\e2e\activate.ps1`), псевдонім `TelegramWin32.exe` аргументів активації не дає («No activation arguments»).

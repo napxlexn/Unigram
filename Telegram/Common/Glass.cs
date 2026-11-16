@@ -83,6 +83,18 @@ namespace Telegram.Common
             new(GlassKind.Solid, "Суцільний"),
         };
 
+        /// <summary>
+        /// The same list with the first entry named for what the original kind draws on one
+        /// element - matte glass on the chat header, say, which had it before there was a choice.
+        /// Only the name differs: the order, and so every index, is the one list's.
+        /// </summary>
+        public static List<SettingsOptionItem<GlassKind>> OptionsWithOriginal(string original)
+        {
+            var options = Options;
+            options[0].Text = original;
+            return options;
+        }
+
         public static List<SettingsOptionItem<RimStyle>> RimOptions => new()
         {
             new(RimStyle.None, "Без обідка"),
@@ -117,7 +129,7 @@ namespace Telegram.Common
             new(RimAnimation.None, "Без анімації"),
             new(RimAnimation.Pulse, "Дихання"),
             new(RimAnimation.Heartbeat, "Серцебиття"),
-            new(RimAnimation.Flicker, "Свічка"),
+            new(RimAnimation.Flicker, "Мерехтіння"),
             new(RimAnimation.Shimmer, "Відблиск, що біжить"),
             new(RimAnimation.Rotate, "Світло по колу"),
             new(RimAnimation.Rainbow, "Райдужний перелив"),
@@ -130,14 +142,14 @@ namespace Telegram.Common
             new(RimSmoothing.PixelSnap, "Під пікселі екрана"),
             new(RimSmoothing.Blend, "Чітке з м'яким краєм"),
             new(RimSmoothing.Soft, "М'яке розмиття"),
-            new(RimSmoothing.Halo, "Подвійний контур"),
+            new(RimSmoothing.Halo, "Зі згладжувальним підкладом"),
         };
 
         public static List<SettingsOptionItem<RimHover>> RimHoverOptions => new()
         {
             new(RimHover.None, "Не реагує"),
             new(RimHover.Spotlight, "Світло за курсором"),
-            new(RimHover.Glow, "Сяйво при наведенні"),
+            new(RimHover.Glow, "Світіння при наведенні"),
             new(RimHover.Sheen, "Відблиск на склі"),
             new(RimHover.All, "Усе разом"),
         };
