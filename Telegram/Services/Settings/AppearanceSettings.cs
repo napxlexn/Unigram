@@ -828,6 +828,37 @@ namespace Telegram.Services.Settings
             }
         }
 
+        #region GlassHub layer
+
+        // GlassHub's values lie over the user's own as a layer, and are never written into the
+        // settings (C-040): while the layer is on, the window material, the background opacity and
+        // the shared rim brightness read from it, and a change made in the app goes into it - and
+        // from there, through the Win32 host's bridge, to GlassHub - instead of into the settings.
+        // When GlassHub is gone the layer comes off and the user's own settings, untouched, are
+        // back (C-041). A key the layer has nothing for yet reads the user's own.
+
+        private static bool _glassHubLayer;
+        private static WindowMaterial? _hubWindowMaterial;
+        private static int? _hubBackgroundOpacity;
+        private static int? _hubRimIntensity;
+
+        /// <summary>GlassHub's layer is on: the glass settings read from and write to it.</summary>
+        public static bool HasGlassHubLayer => _glassHubLayer;
+
+        /// <summary>
+        /// Puts the layer on, empty - the user's own values show through until GlassHub's are
+        /// applied - or takes it off. The caller raises the events for what that changed.
+        /// </summary>
+        public static void SetGlassHubLayer(bool on)
+        {
+            _glassHubLayer = on;
+            _hubWindowMaterial = null;
+            _hubBackgroundOpacity = null;
+            _hubRimIntensity = null;
+        }
+
+        #endregion
+
         /// <summary>
         /// Raised when <see cref="WallpaperOpacity"/> changes.
         /// </summary>
@@ -843,7 +874,7 @@ namespace Telegram.Services.Settings
         {
             get
             {
-                var material = (WindowMaterial)(_windowMaterial ??= GetValueOrDefault("WindowMaterial", (int)WindowMaterial.BlurBehind));
+                var material = _hubWindowMaterial ?? (WindowMaterial)(_windowMaterial ??= GetValueOrDefault("WindowMaterial", (int)WindowMaterial.BlurBehind));
 
                 // Mica and Mica Alt only ever showed a tinted wallpaper, never what is behind the
                 // window, so the Win32 host no longer offers them; a stored one becomes the blur.
@@ -862,15 +893,36 @@ namespace Telegram.Services.Settings
 
                 return material;
             }
-            set => AddOrUpdateValue(ref _windowMaterial, "WindowMaterial", (int)value);
+            set
+            {
+                // GlassHub's layer, while it is on: see SetGlassHubLayer.
+                if (_glassHubLayer)
+                {
+                    _hubWindowMaterial = value;
+                }
+                else
+                {
+                    AddOrUpdateValue(ref _windowMaterial, "WindowMaterial", (int)value);
+                }
+            }
         }
 
         // Percent, 10-100, of the tint laid over the window material. 100 is fully opaque.
         private static int? _backgroundOpacity;
         public int BackgroundOpacity
         {
-            get => _backgroundOpacity ??= Math.Clamp(GetValueOrDefault("BackgroundOpacity", 70), 10, 100);
-            set => AddOrUpdateValue(ref _backgroundOpacity, "BackgroundOpacity", Math.Clamp(value, 10, 100));
+            get => _hubBackgroundOpacity ?? (_backgroundOpacity ??= Math.Clamp(GetValueOrDefault("BackgroundOpacity", 70), 10, 100));
+            set
+            {
+                if (_glassHubLayer)
+                {
+                    _hubBackgroundOpacity = Math.Clamp(value, 10, 100);
+                }
+                else
+                {
+                    AddOrUpdateValue(ref _backgroundOpacity, "BackgroundOpacity", Math.Clamp(value, 10, 100));
+                }
+            }
         }
 
         // Where a glass change made here goes in GlassHub: for Telegram on every monitor, or only
@@ -1240,8 +1292,19 @@ namespace Telegram.Services.Settings
         private static int? _rimIntensity;
         public int RimIntensity
         {
-            get => _rimIntensity ??= Math.Clamp(GetValueOrDefault("RimIntensity", 60), 0, 200);
-            set => AddOrUpdateValue(ref _rimIntensity, "RimIntensity", Math.Clamp(value, 0, 200));
+            get => _hubRimIntensity ?? (_rimIntensity ??= Math.Clamp(GetValueOrDefault("RimIntensity", 60), 0, 200));
+            set
+            {
+                // GlassHub's edge, while its layer is on: see SetGlassHubLayer.
+                if (_glassHubLayer)
+                {
+                    _hubRimIntensity = Math.Clamp(value, 0, 200);
+                }
+                else
+                {
+                    AddOrUpdateValue(ref _rimIntensity, "RimIntensity", Math.Clamp(value, 0, 200));
+                }
+            }
         }
 
         private static int? _glowIntensity;

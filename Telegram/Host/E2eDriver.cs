@@ -555,6 +555,11 @@ namespace Telegram.Host
                     var appearance = AppSettings.Appearance;
                     return $"material={appearance.WindowMaterial} background={appearance.BackgroundOpacity} wallpaper={appearance.WallpaperOpacity} theme={window.ActualTheme}";
 
+                case "glasshub":
+                    // The glass in effect - GlassHub's layer over the user's own settings, which the
+                    // settings snapshot shows instead - and each window's own values, one JSON line.
+                    return GlassHub.Describe();
+
                 case "hover":
                 case "unhover":
                     {

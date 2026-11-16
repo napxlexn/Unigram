@@ -82,8 +82,9 @@ namespace Telegram.Host
 
             _windows[hwnd] = this;
 
-            // The first window is the main one; GlassHub follows it to pick the monitor.
-            GlassHub.Start(hwnd);
+            // GlassHub's values for the monitor this window is on (the first window is the main one,
+            // which the app-wide values follow).
+            GlassHub.Register(hwnd, _queue);
 
             Update();
         }
@@ -99,14 +100,7 @@ namespace Telegram.Host
 
             _windows.Remove(_hwnd);
 
-            var next = IntPtr.Zero;
-            foreach (var other in _windows.Keys)
-            {
-                next = other;
-                break;
-            }
-
-            GlassHub.Forget(_hwnd, next);
+            GlassHub.Unregister(_hwnd);
 
             if (_active)
             {
@@ -164,7 +158,11 @@ namespace Telegram.Host
             // gets a light Mica behind a dark window.
             Win32.SetDarkMode(_hwnd, _presenter.ActualTheme == ElementTheme.Dark);
 
-            var material = AppSettings.Appearance.WindowMaterial;
+            // GlassHub's values for this window's monitor where it has any, else the settings - with
+            // GlassHub's layer on them, for the main window's monitor.
+            var glass = GlassHub.For(_hwnd);
+
+            var material = glass.Material ?? AppSettings.Appearance.WindowMaterial;
             if (!IsSupported(material) || _accessibility.HighContrast || !_settings.AdvancedEffectsEnabled)
             {
                 material = WindowMaterial.None;
@@ -196,17 +194,17 @@ namespace Telegram.Host
             // With the material on, the pages above are transparent (Theme.GetSurfaceOpacity) and this
             // is the one layer that decides how dense the glass is - the AI Limits model: a clear
             // backdrop, then the theme colour at the user's opacity.
-            var color = Fallback();
+            var color = Fallback(glass);
             if (_active)
             {
-                color.A = (byte)(255 * AppSettings.Appearance.BackgroundOpacity / 100);
+                color.A = (byte)(255 * (glass.BackgroundOpacity ?? AppSettings.Appearance.BackgroundOpacity) / 100);
             }
 
             _background.Color = color;
 
             // GlassHub's corners and border, or the system's when it has none.
-            Win32.SetCornerPreference(_hwnd, GlassHub.CornerPreference ?? 0);
-            Win32.SetBorderColor(_hwnd, GlassHub.BorderColor ?? 0xFFFFFFFF);
+            Win32.SetCornerPreference(_hwnd, glass.CornerPreference ?? 0);
+            Win32.SetBorderColor(_hwnd, glass.BorderColor ?? 0xFFFFFFFF);
 
             if (_presenter.Background != _background)
             {
@@ -250,14 +248,14 @@ namespace Telegram.Host
         /// respects the user's scheme. Otherwise Mica's own tint, so that turning the effect off
         /// does not change the window's colour, only its depth.
         /// </summary>
-        private Color Fallback()
+        private Color Fallback(WindowGlass glass)
         {
             if (_accessibility.HighContrast)
             {
                 return _settings.GetColorValue(UIColorType.Background);
             }
 
-            return _presenter.ActualTheme == ElementTheme.Dark ? GlassHub.TintDark ?? DarkTint : GlassHub.TintLight ?? LightTint;
+            return _presenter.ActualTheme == ElementTheme.Dark ? glass.TintDark ?? DarkTint : glass.TintLight ?? LightTint;
         }
     }
 }

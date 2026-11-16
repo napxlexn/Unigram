@@ -597,8 +597,8 @@ namespace Telegram.ViewModels.Settings
             : "For all monitors";
 
         public string GlassHubFooter => IsUkrainian
-            ? "Матеріал вікна, непрозорість фону та яскравість обідка, змінені тут, ідуть у GlassHub. Увімкнено — для Telegram на всіх моніторах; вимкнено — лише для монітора, на якому вікно."
-            : "Window material, background opacity and rim brightness changed here go to GlassHub. On — for Telegram on every monitor; off — only for the monitor the window is on.";
+            ? "Матеріал вікна, непрозорість фону та яскравість обідка тут — із GlassHub, і змінені тут ідуть у GlassHub. Увімкнено — для Telegram на всіх моніторах; вимкнено — лише для монітора, на якому вікно. Власні налаштування Telegram збережено як були: вони повернуться, якщо GlassHub не стане."
+            : "Window material, background opacity and rim brightness here come from GlassHub, and changes made here go to GlassHub. On — for Telegram on every monitor; off — only for the monitor the window is on. Telegram's own settings are kept as they were and come back if GlassHub is gone.";
 
         #endregion
 

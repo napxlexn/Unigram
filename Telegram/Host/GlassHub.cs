@@ -8,7 +8,9 @@
 using System;
 using System.Collections.Generic;
 using System.IO;
+using System.Text;
 using System.Text.Json;
+using System.Threading;
 using Telegram.Services;
 using Telegram.Services.Settings;
 using Telegram.ViewModels.Settings;
@@ -19,35 +21,90 @@ using Windows.UI;
 namespace Telegram.Host
 {
     /// <summary>
+    /// GlassHub's values for one window - what the window draws itself: the material, the opacity
+    /// of its tint layer, the tint, the corners and the DWM border. Null: the window's own, which
+    /// is Telegram's settings (GlassHub's layer over them, for the main window's monitor) for the
+    /// first two and the system's for the rest.
+    /// </summary>
+    internal sealed class WindowGlass
+    {
+        public static readonly WindowGlass None = new(null, null, null, null, null, null);
+
+        public WindowGlass(WindowMaterial? material, int? backgroundOpacity, Color? tintDark, Color? tintLight, int? cornerPreference, uint? borderColor)
+        {
+            Material = material;
+            BackgroundOpacity = backgroundOpacity;
+            TintDark = tintDark;
+            TintLight = tintLight;
+            CornerPreference = cornerPreference;
+            BorderColor = borderColor;
+        }
+
+        public WindowMaterial? Material { get; }
+
+        public int? BackgroundOpacity { get; }
+
+        /// <summary>The tint the window is drawn in; otherwise Mica's.</summary>
+        public Color? TintDark { get; }
+
+        public Color? TintLight { get; }
+
+        /// <summary>DWMWA_WINDOW_CORNER_PREFERENCE.</summary>
+        public int? CornerPreference { get; }
+
+        /// <summary>DWMWA_BORDER_COLOR, COLORREF or one of the two special values.</summary>
+        public uint? BorderColor { get; }
+
+        public bool IsNone => SameAs(None);
+
+        public bool SameAs(WindowGlass other)
+        {
+            return other != null
+                && Material == other.Material
+                && BackgroundOpacity == other.BackgroundOpacity
+                && Nullable.Equals(TintDark, other.TintDark)
+                && Nullable.Equals(TintLight, other.TintLight)
+                && CornerPreference == other.CornerPreference
+                && BorderColor == other.BorderColor;
+        }
+    }
+
+    /// <summary>
     /// The bridge to GlassHub, the one panel for all of our glass skins (D:\GlassHub). Its agent
     /// works out the values for every monitor into %APPDATA%\GlassHub\resolved.json; this takes the
-    /// ones for the monitor the main window is on and puts them where the window's glass already
-    /// reads from - the appearance settings for the opacity, the material and the rim, and the
-    /// overrides below for what Telegram has no setting of its own for: the window's tint, its
-    /// corners and its DWM border. Without GlassHub nothing here does anything.
+    /// ones for the monitor of each window.
     ///
-    /// What is changed in Telegram's own settings goes back: a change is written, with everything
-    /// not yet seen in resolved.json, to LocalState\GlassHub\edits.json, which the agent takes -
-    /// for Telegram on every monitor or only on the window's, as the appearance page's "For all
-    /// monitors" says (allMonitors in the file).
-    /// LocalState and not %APPDATA%: this is an MSIX package, and a file it creates in AppData lands
-    /// in a private copy the agent never sees. The pulse goes there for the same reason.
+    /// GlassHub's values are a layer over Telegram's own settings and are never written into them
+    /// (C-040): for the main window's monitor they are the appearance settings' GlassHub layer
+    /// (AppearanceSettings.SetGlassHubLayer) - the opacity, the material and the rim brightness,
+    /// which the whole app reads - and, for what Telegram has no setting of its own for, the
+    /// window's tint, corners and DWM border. Every other window takes its own monitor's values
+    /// for what it draws itself (C-024); the app-wide ones follow the main window. When GlassHub
+    /// is gone (HubPresence: no resolved.json, the agent long stopped or uninstalled) the layer
+    /// comes off and Telegram looks as it does without it (C-041). Without GlassHub nothing here
+    /// does anything.
     ///
-    /// The rules are the DiscordGlass plugin's HubSync (plugin/logic.ts, unit tested there): a value
-    /// from GlassHub is applied when it changes, a value the user changed is pending until
-    /// resolved.json shows it, and if the agent took the change and decided otherwise, it wins.
+    /// What is changed in Telegram's settings while the layer is on goes into the layer and back
+    /// to GlassHub: a change is written, with everything not yet seen in resolved.json, to
+    /// LocalState\GlassHub\edits.json, which the agent takes - for Telegram on every monitor or
+    /// only on the main window's, as the appearance page's "For all monitors" says. LocalState and
+    /// not %APPDATA%: this is an MSIX package, and a file it creates in AppData lands in a private
+    /// copy the agent never sees. The pulse goes there for the same reason.
+    ///
+    /// The rules are HubSync and HubPresence (GlassHubSync.cs), the DiscordGlass plugin's
+    /// (plugin/logic.ts) step for step and run against the same test vectors.
     /// </summary>
     internal static class GlassHub
     {
         private const double PollSeconds = 1.5;
-        private const double ImportRetrySeconds = 5;
-        private const double ConfirmSeconds = 10;
+        private const long ImportRetryMs = 5000;
 
-        // The keys this window takes; Telegram's own settings are the first three.
+        // The keys the main window takes; Telegram's own settings are the first three.
         private static readonly string[] Keys = { "base", "material", "edge", "tintDark", "tintLight", "cornerMode", "rim", "rimColor" };
         private static readonly string[] Owned = { "base", "material", "edge" };
 
-        // GlassHub's switch for Telegram turned off: the window as it is without the skin.
+        // GlassHub's switch for Telegram turned off: the window as it is without the skin. A state
+        // of the layer, like any other of GlassHub's values, never the user's settings.
         private static readonly Dictionary<string, object> Off = new()
         {
             ["material"] = "none", ["rim"] = "system", ["cornerMode"] = "standard", ["tintDark"] = "202020", ["tintLight"] = "f3f3f3"
@@ -55,87 +112,151 @@ namespace Telegram.Host
 
         private static readonly string Resolved = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "GlassHub", "resolved.json");
 
+        // Where install.ps1 puts the agent; uninstall.ps1 takes the folder away.
+        private static readonly string AgentExe = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Programs", "GlassHub", "glasshub.exe");
+
+        // The agent's single-instance mutex (src/main.rs): there for as long as it runs.
+        private const string AgentMutex = @"Local\GlassHub.Single";
+
+        // Every window, in the order they came; the first is the main one, whose thread the timer
+        // runs on. Guarded by _lock: each window may have a thread of its own.
+        private static readonly object _lock = new();
+        private static readonly List<IntPtr> _order = new();
+        private static readonly Dictionary<IntPtr, DispatcherQueue> _queues = new();
+        private static readonly Dictionary<IntPtr, WindowGlass> _glass = new();
+
+        // One step at a time: while the main window hands over to the next, the old timer may still
+        // fire on its thread as the new one starts on another.
+        private static readonly object _step = new();
+
         private static DispatcherQueueTimer _timer;
-        private static IntPtr _hwnd;
+        private static IntPtr _timerOwner;
 
         private static string _stateDir;
         private static string _cacheKey;
         private static JsonDocument _cache;
 
-        private static readonly Dictionary<string, object> _applied = new();
-        private static readonly Dictionary<string, object> _seen = new();
-        private static readonly Dictionary<string, Pending> _pending = new();
-        private static DateTime _lastImport;
+        private static HubSync _sync = NewSync();
+        private static readonly HubPresence _presence = new();
+        private static long? _lastImport;
         private static string _lastPulse;
 
-        private sealed class Pending
-        {
-            public object Value;
-            public DateTime SentAt;
-            public DateTime? ConsumedAt;
-            public long ConsumedStamp;
-        }
+        // The main window's tint, corners and border as GlassHub gave them, and the rim colour
+        // behind the border.
+        private static WindowGlass _main = WindowGlass.None;
+        private static string _rimColor;
 
-        /// <summary>The tint the window is drawn in, when GlassHub has one; otherwise Mica's.</summary>
-        public static Color? TintDark { get; private set; }
-
-        public static Color? TintLight { get; private set; }
-
-        /// <summary>DWMWA_WINDOW_CORNER_PREFERENCE, when GlassHub has one.</summary>
-        public static int? CornerPreference { get; private set; }
-
-        /// <summary>DWMWA_BORDER_COLOR, COLORREF or one of the two special values, when GlassHub has one.</summary>
-        public static uint? BorderColor { get; private set; }
-
-        /// <summary>Raised when the tint, the corners or the border changed: the backdrops draw again.</summary>
+        /// <summary>Raised when a window's GlassHub values changed: the backdrops draw again.</summary>
         public static event EventHandler WindowChanged;
 
-        public static void Start(IntPtr hwnd)
+        /// <summary>GlassHub's values for a window, or none.</summary>
+        public static WindowGlass For(IntPtr hwnd)
         {
-            if (hwnd == IntPtr.Zero)
+            lock (_lock)
             {
-                return;
+                return _glass.TryGetValue(hwnd, out var glass) ? glass : WindowGlass.None;
             }
-
-            _hwnd = hwnd;
-
-            if (_timer != null)
-            {
-                return;
-            }
-
-            try
-            {
-                _stateDir = Path.Combine(ApplicationData.Current.LocalFolder.Path, "GlassHub");
-            }
-            catch
-            {
-                return;
-            }
-
-            var queue = DispatcherQueue.GetForCurrentThread();
-            if (queue == null)
-            {
-                return;
-            }
-
-            _timer = queue.CreateTimer();
-            _timer.Interval = TimeSpan.FromSeconds(PollSeconds);
-            _timer.Tick += (s, e) => Tick();
-            _timer.Start();
         }
 
-        /// <summary>The window went away: follow another one, or stop.</summary>
-        public static void Forget(IntPtr hwnd, IntPtr next)
+        /// <summary>A window came: it gets its monitor's values. The first one is the main one.</summary>
+        public static void Register(IntPtr hwnd, DispatcherQueue queue)
         {
-            if (_hwnd == hwnd)
+            if (hwnd == IntPtr.Zero || queue == null)
             {
-                _hwnd = next;
+                return;
             }
+
+            lock (_lock)
+            {
+                if (!_queues.ContainsKey(hwnd))
+                {
+                    _order.Add(hwnd);
+                }
+
+                _queues[hwnd] = queue;
+
+                if (_stateDir == null)
+                {
+                    try
+                    {
+                        _stateDir = Path.Combine(ApplicationData.Current.LocalFolder.Path, "GlassHub");
+                    }
+                    catch
+                    {
+                        return;
+                    }
+                }
+
+                if (_timerOwner == IntPtr.Zero)
+                {
+                    StartTimer(_order[0], _queues[_order[0]]);
+                }
+            }
+        }
+
+        /// <summary>A window went away; if it was the main one, the next one is.</summary>
+        public static void Unregister(IntPtr hwnd)
+        {
+            lock (_lock)
+            {
+                _order.Remove(hwnd);
+                _queues.Remove(hwnd);
+                _glass.Remove(hwnd);
+
+                if (_timerOwner == hwnd)
+                {
+                    // Released on the window's own thread, which the timer runs on.
+                    try
+                    {
+                        _timer?.Stop();
+                    }
+                    catch
+                    {
+                        // The thread's queue is already shutting down: the timer goes with it.
+                    }
+
+                    _timer = null;
+                    _timerOwner = IntPtr.Zero;
+
+                    if (_order.Count > 0)
+                    {
+                        StartTimer(_order[0], _queues[_order[0]]);
+                    }
+                }
+            }
+        }
+
+        /// <summary>The timer on the main window's thread, with a first step at once: GlassHub's
+        /// values come with the window rather than a moment after its own.</summary>
+        private static void StartTimer(IntPtr hwnd, DispatcherQueue queue)
+        {
+            _timerOwner = hwnd;
+            queue.TryEnqueue(() =>
+            {
+                lock (_lock)
+                {
+                    if (_timerOwner != hwnd || _timer != null)
+                    {
+                        return;
+                    }
+
+                    _timer = queue.CreateTimer();
+                    _timer.Interval = TimeSpan.FromSeconds(PollSeconds);
+                    _timer.Tick += (s, e) => Tick();
+                    _timer.Start();
+                }
+
+                Tick();
+            });
         }
 
         private static void Tick()
         {
+            if (!Monitor.TryEnter(_step))
+            {
+                return;
+            }
+
             try
             {
                 Step();
@@ -144,37 +265,61 @@ namespace Telegram.Host
             {
                 Logger.Error(ex);
             }
+            finally
+            {
+                Monitor.Exit(_step);
+            }
         }
 
         private static void Step()
         {
-            if (_hwnd == IntPtr.Zero || !ReadResolved(out var root, out var stamp))
+            IntPtr main;
+            IntPtr[] windows;
+            lock (_lock)
             {
-                Disconnect();
+                if (_order.Count == 0)
+                {
+                    return;
+                }
+
+                main = _order[0];
+                windows = _order.ToArray();
+            }
+
+            var now = Environment.TickCount64;
+            var file = ReadResolved(out var root, out var stamp);
+            var agent = AgentRunning();
+            bool? installed = agent == false ? File.Exists(AgentExe) : null;
+
+            if (!_presence.Step(now, file, agent, installed))
+            {
+                // GlassHub is gone, or not there yet: Telegram as it is without it.
+                Detach();
                 return;
             }
 
-            if (!root.TryGetProperty("apps", out var apps) || !apps.TryGetProperty("unigram", out var app) || app.ValueKind != JsonValueKind.Object)
+            if (file != HubFile.Ok)
             {
-                Disconnect();
+                // GlassHub is there, but this read was bad (the file is being replaced, or held):
+                // everything stays as it is (C-053).
                 return;
             }
 
-            var monitor = MonitorOfWindow(root);
+            var app = root.GetProperty("apps").GetProperty("unigram");
+            var monitor = MonitorOfWindow(main, root);
             var imported = app.TryGetProperty("imported", out var i) && i.ValueKind == JsonValueKind.True;
             var enabled = !(app.TryGetProperty("enabled", out var e) && e.ValueKind == JsonValueKind.False);
 
-            // What is changed in the settings goes to GlassHub only while Telegram's glass is on in it.
-            AppearanceSettings.SetGlassHubLinked(enabled);
-
-            var local = ReadLocal();
             if (!imported)
             {
-                // The first time: GlassHub takes how Telegram looks now, so that it does not draw over
-                // it with its defaults. Only Telegram's own settings - the rest it never had.
-                if ((DateTime.UtcNow - _lastImport).TotalSeconds > ImportRetrySeconds)
+                // The first time: GlassHub takes how Telegram looks without it, so that it does not
+                // draw over it with its defaults. Only Telegram's own settings - the rest it never
+                // had - and with the layer off they read the user's own.
+                Detach();
+                if (_lastImport == null || now - _lastImport.Value > ImportRetryMs)
                 {
-                    _lastImport = DateTime.UtcNow;
+                    _lastImport = now;
+                    var local = ReadLocal();
                     var own = new Dictionary<string, object>();
                     foreach (var key in Owned)
                     {
@@ -187,26 +332,24 @@ namespace Telegram.Host
                 return;
             }
 
-            JsonElement raw = default;
-            var found = monitor != null
-                && app.TryGetProperty("monitors", out var monitors) && monitors.ValueKind == JsonValueKind.Object
-                && monitors.TryGetProperty(monitor, out raw) && raw.ValueKind == JsonValueKind.Object;
-            if (!found && !(app.TryGetProperty("default", out raw) && raw.ValueKind == JsonValueKind.Object))
+            if (!AppearanceSettings.HasGlassHubLayer)
+            {
+                // Empty: Telegram's own values show through until GlassHub's are applied below.
+                AppearanceSettings.SetGlassHubLayer(true);
+                _sync = NewSync();
+            }
+
+            // What is changed in the settings goes to GlassHub only while Telegram's glass is on in it.
+            AppearanceSettings.SetGlassHubLinked(enabled);
+
+            var values = ValuesFor(app, monitor, enabled);
+            if (values == null)
             {
                 return;
             }
 
-            var values = Clean(raw);
-            if (!enabled)
-            {
-                foreach (var pair in Off)
-                {
-                    values[pair.Key] = pair.Value;
-                }
-            }
-
             var queued = File.Exists(Path.Combine(_stateDir, "edits.json"));
-            var (changes, edits) = Sync(local, values, stamp, queued, enabled);
+            var (changes, edits) = _sync.Step(ReadLocal(), new HubTick(now, stamp, queued, values, enabled));
 
             if (changes.Count > 0)
             {
@@ -218,6 +361,8 @@ namespace Telegram.Host
                 Send(false, monitor, edits);
             }
 
+            UpdateWindows(windows, main, monitor, root, app, enabled);
+
             var pulse = $"{monitor}|{enabled}|{stamp}";
             if (pulse != _lastPulse)
             {
@@ -226,114 +371,7 @@ namespace Telegram.Host
             }
         }
 
-        /// <summary>
-        /// The same steps as HubSync.step in DiscordGlass: what the user changed since the last
-        /// step, what of it GlassHub now shows, and what of GlassHub's to apply.
-        /// </summary>
-        private static (Dictionary<string, object> Changes, Dictionary<string, object> Edits) Sync(Dictionary<string, object> local, Dictionary<string, object> hub, long stamp, bool queued, bool editable)
-        {
-            var now = DateTime.UtcNow;
-            var fresh = new Dictionary<string, object>();
-
-            foreach (var key in Keys)
-            {
-                if (_applied.TryGetValue(key, out var applied) && !Same(local[key], applied))
-                {
-                    _applied[key] = local[key];
-                    if (editable)
-                    {
-                        _pending[key] = new Pending { Value = local[key], SentAt = now };
-                        fresh[key] = local[key];
-                    }
-                }
-            }
-
-            if (fresh.Count > 0)
-            {
-                foreach (var pending in _pending.Values)
-                {
-                    pending.ConsumedAt = null;
-                }
-            }
-
-            foreach (var key in new List<string>(_pending.Keys))
-            {
-                var pending = _pending[key];
-                hub.TryGetValue(key, out var value);
-
-                if (Same(ToLocal(key, value), pending.Value))
-                {
-                    _pending.Remove(key);
-                    _seen[key] = value;
-                }
-                else if (pending.SentAt == now)
-                {
-                    continue;
-                }
-                else if (pending.ConsumedAt == null)
-                {
-                    if (!queued)
-                    {
-                        pending.ConsumedAt = now;
-                        pending.ConsumedStamp = stamp;
-                    }
-                }
-                else if (stamp != pending.ConsumedStamp || (now - pending.ConsumedAt.Value).TotalSeconds > ConfirmSeconds)
-                {
-                    // GlassHub decided otherwise: its value goes on below.
-                    _pending.Remove(key);
-                    _seen.Remove(key);
-                }
-            }
-
-            var changes = new Dictionary<string, object>();
-            foreach (var key in Keys)
-            {
-                if (!hub.TryGetValue(key, out var value) || _pending.ContainsKey(key))
-                {
-                    continue;
-                }
-
-                if (_seen.TryGetValue(key, out var seen) && Same(seen, value))
-                {
-                    _applied.TryAdd(key, local[key]);
-                    continue;
-                }
-
-                _seen[key] = value;
-
-                // Kept as the window has it, so that a value it cannot show exactly - Mica, a
-                // radius of its own - is not taken next time for something the user changed.
-                var mine = ToLocal(key, value);
-                _applied[key] = mine;
-                if (!Same(local[key], mine))
-                {
-                    changes[key] = mine;
-                }
-            }
-
-            Dictionary<string, object> edits = null;
-            if (fresh.Count > 0)
-            {
-                edits = new Dictionary<string, object>();
-                foreach (var pair in _pending)
-                {
-                    edits[pair.Key] = pair.Value.Value;
-                }
-
-                foreach (var pair in fresh)
-                {
-                    edits[pair.Key] = pair.Value;
-                }
-            }
-
-            return (changes, edits);
-        }
-
-        private static bool Same(object a, object b)
-        {
-            return a is int x && b is int y ? x == y : Equals(a, b);
-        }
+        private static HubSync NewSync() => new(Keys, ToLocal);
 
         /// <summary>GlassHub's value as this window can have it.</summary>
         private static object ToLocal(string key, object value)
@@ -348,9 +386,11 @@ namespace Telegram.Host
             };
         }
 
+        /// <summary>The main window's values as Telegram has them now - GlassHub's layer, where it is on.</summary>
         private static Dictionary<string, object> ReadLocal()
         {
             var appearance = AppSettings.Appearance;
+            var main = _main;
             return new Dictionary<string, object>
             {
                 ["base"] = appearance.BackgroundOpacity,
@@ -361,22 +401,27 @@ namespace Telegram.Host
                     _ => "blur"
                 },
                 ["edge"] = Math.Min(100, appearance.SharedRim.Intensity),
-                ["tintDark"] = TintDark is Color d ? Hex(d) : "202020",
-                ["tintLight"] = TintLight is Color l ? Hex(l) : "f3f3f3",
-                ["cornerMode"] = CornerPreference switch { 1 => "square", 3 => "small", _ => "standard" },
-                ["rim"] = BorderColor switch { null or 0xFFFFFFFF => "system", 0xFFFFFFFE => "none", _ => "color" },
+                ["tintDark"] = main.TintDark is Color d ? Hex(d) : "202020",
+                ["tintLight"] = main.TintLight is Color l ? Hex(l) : "f3f3f3",
+                ["cornerMode"] = main.CornerPreference switch { 1 => "square", 3 => "small", _ => "standard" },
+                ["rim"] = main.BorderColor switch { null or 0xFFFFFFFF => "system", 0xFFFFFFFE => "none", _ => "color" },
                 ["rimColor"] = _rimColor ?? "3a3a3a",
             };
         }
 
-        private static string _rimColor;
-
+        /// <summary>GlassHub's values into its layer - the settings are on it, so their setters write
+        /// there - and into the main window's own; then what the appearance page does after these.</summary>
         private static void Apply(Dictionary<string, object> changes)
         {
             var appearance = AppSettings.Appearance;
-            var window = false;
             var theme = false;
             var owned = false;
+
+            var main = _main;
+            var tintDark = main.TintDark;
+            var tintLight = main.TintLight;
+            var corner = main.CornerPreference;
+            var border = main.BorderColor;
 
             foreach (var (key, value) in changes)
             {
@@ -388,12 +433,7 @@ namespace Telegram.Host
                         theme = owned = true;
                         break;
                     case "material" when value is string m:
-                        appearance.WindowMaterial = m switch
-                        {
-                            "none" => WindowMaterial.None,
-                            "acrylic" => WindowMaterial.Acrylic,
-                            _ => WindowMaterial.BlurBehind
-                        };
+                        appearance.WindowMaterial = ToMaterial(m);
                         AppearanceSettings.RaiseMaterialChanged();
                         theme = owned = true;
                         break;
@@ -403,19 +443,13 @@ namespace Telegram.Host
                         owned = true;
                         break;
                     case "tintDark" when value is string t:
-                        TintDark = Parse(t);
-                        window = true;
+                        tintDark = Parse(t);
                         break;
                     case "tintLight" when value is string t:
-                        TintLight = Parse(t);
-                        window = true;
+                        tintLight = Parse(t);
                         break;
                     case "cornerMode" when value is string c:
-                        CornerPreference = c switch { "square" => 1, "small" => 3, _ => 2 };
-                        window = true;
-                        break;
-                    case "rim" or "rimColor":
-                        window = true;
+                        corner = Corner(c);
                         break;
                 }
             }
@@ -426,18 +460,11 @@ namespace Telegram.Host
                 var rim = changes.TryGetValue("rim", out var r) ? r as string : local["rim"] as string;
                 var color = changes.TryGetValue("rimColor", out var c) ? c as string : local["rimColor"] as string;
                 _rimColor = color;
-                BorderColor = rim switch
-                {
-                    "none" => 0xFFFFFFFE,
-                    "color" when Parse(color) is Color x => (uint)(x.R | (x.G << 8) | (x.B << 16)),
-                    _ => 0xFFFFFFFF
-                };
+                border = Border(rim, color);
             }
 
-            if (window)
-            {
-                WindowChanged?.Invoke(null, EventArgs.Empty);
-            }
+            // Drawn with the next UpdateWindows, which every window's backdrop hears of.
+            _main = new WindowGlass(null, null, tintDark, tintLight, corner, border);
 
             // As the appearance page does after these: the surfaces and the header bars are
             // transparent or not, and tinted, by a theme pass.
@@ -452,23 +479,157 @@ namespace Telegram.Host
             }
         }
 
-        /// <summary>GlassHub went away: the window as it was without it.</summary>
-        private static void Disconnect()
+        /// <summary>
+        /// Each window's values (C-024): the main window, and any other on its monitor, GlassHub's
+        /// layer and the main window's own; a window on another monitor that monitor's values for
+        /// all it draws itself - the app-wide ones (the page surfaces, the rim brightness) follow
+        /// the main window.
+        /// </summary>
+        private static void UpdateWindows(IntPtr[] windows, IntPtr main, string mainMonitor, JsonElement root, JsonElement app, bool enabled)
         {
-            _applied.Clear();
-            _seen.Clear();
-            _pending.Clear();
+            var mainGlass = _main;
+            var byMonitor = new Dictionary<string, WindowGlass>();
+            var changed = false;
+
+            foreach (var hwnd in windows)
+            {
+                var glass = mainGlass;
+                if (hwnd != main)
+                {
+                    var monitor = MonitorOfWindow(hwnd, root);
+                    if (monitor != mainMonitor)
+                    {
+                        var key = monitor ?? string.Empty;
+                        if (!byMonitor.TryGetValue(key, out glass))
+                        {
+                            var values = ValuesFor(app, monitor, enabled);
+                            glass = byMonitor[key] = values != null ? Build(values) : mainGlass;
+                        }
+                    }
+                }
+
+                lock (_lock)
+                {
+                    if (_queues.ContainsKey(hwnd) && !(_glass.TryGetValue(hwnd, out var old) && old.SameAs(glass)))
+                    {
+                        _glass[hwnd] = glass;
+                        changed = true;
+                    }
+                }
+            }
+
+            if (changed)
+            {
+                WindowChanged?.Invoke(null, EventArgs.Empty);
+            }
+        }
+
+        /// <summary>A window's values from its monitor's, as the window can have them.</summary>
+        private static WindowGlass Build(Dictionary<string, object> values)
+        {
+            WindowMaterial? material = values.TryGetValue("material", out var m) && ToLocal("material", m) is string ms ? ToMaterial(ms) : null;
+            int? opacity = values.TryGetValue("base", out var b) && ToLocal("base", b) is int n ? n : null;
+            Color? tintDark = values.TryGetValue("tintDark", out var td) && td is string tds ? Parse(tds) : null;
+            Color? tintLight = values.TryGetValue("tintLight", out var tl) && tl is string tls ? Parse(tls) : null;
+            int? corner = values.TryGetValue("cornerMode", out var c) && ToLocal("cornerMode", c) is string cs ? Corner(cs) : null;
+            uint? border = values.TryGetValue("rim", out var r) && r is string rim
+                ? Border(rim, values.TryGetValue("rimColor", out var rc) ? rc as string : null)
+                : null;
+
+            return new WindowGlass(material, opacity, tintDark, tintLight, corner, border);
+        }
+
+        /// <summary>
+        /// GlassHub is gone, or has not taken Telegram's own look yet: the layer comes off, every
+        /// window loses GlassHub's values, and whatever that changed is drawn again - Telegram's
+        /// own settings, which were never written, are back.
+        /// </summary>
+        private static void Detach()
+        {
+            _sync = NewSync();
             _lastPulse = null;
             AppearanceSettings.SetGlassHubLinked(false);
 
-            if (TintDark != null || TintLight != null || CornerPreference != null || BorderColor != null)
+            var appearance = AppSettings.Appearance;
+            var material = appearance.WindowMaterial;
+            var opacity = appearance.BackgroundOpacity;
+            var rim = appearance.SharedRim.Intensity;
+
+            if (AppearanceSettings.HasGlassHubLayer)
             {
-                TintDark = TintLight = null;
-                CornerPreference = null;
-                BorderColor = null;
-                _rimColor = null;
+                AppearanceSettings.SetGlassHubLayer(false);
+            }
+
+            var windows = !_main.IsNone;
+            _main = WindowGlass.None;
+            _rimColor = null;
+
+            lock (_lock)
+            {
+                if (_glass.Count > 0)
+                {
+                    _glass.Clear();
+                    windows = true;
+                }
+            }
+
+            var theme = false;
+            if (appearance.WindowMaterial != material)
+            {
+                AppearanceSettings.RaiseMaterialChanged();
+                theme = true;
+            }
+
+            if (appearance.BackgroundOpacity != opacity)
+            {
+                AppearanceSettings.RaiseBackgroundOpacityChanged();
+                theme = true;
+            }
+
+            if (appearance.SharedRim.Intensity != rim)
+            {
+                SettingsAppearanceViewModel.ApplyGlass();
+            }
+
+            if (theme)
+            {
+                NightModeService.Current.Update(false, updateBackground: false);
+            }
+
+            if (theme || appearance.SharedRim.Intensity != rim)
+            {
+                AppearanceSettings.RaiseExternalChanged();
+            }
+
+            if (windows)
+            {
                 WindowChanged?.Invoke(null, EventArgs.Empty);
             }
+        }
+
+        /// <summary>The values for a monitor - or the primary's, off the known ones - with the glass
+        /// off where GlassHub has it off. Null: resolved.json has neither.</summary>
+        private static Dictionary<string, object> ValuesFor(JsonElement app, string monitor, bool enabled)
+        {
+            JsonElement raw = default;
+            var found = monitor != null
+                && app.TryGetProperty("monitors", out var monitors) && monitors.ValueKind == JsonValueKind.Object
+                && monitors.TryGetProperty(monitor, out raw) && raw.ValueKind == JsonValueKind.Object;
+            if (!found && !(app.TryGetProperty("default", out raw) && raw.ValueKind == JsonValueKind.Object))
+            {
+                return null;
+            }
+
+            var values = Clean(raw);
+            if (!enabled)
+            {
+                foreach (var pair in Off)
+                {
+                    values[pair.Key] = pair.Value;
+                }
+            }
+
+            return values;
         }
 
         /// <summary>Only known keys and values that pass: resolved.json can be written by any process of the user's.</summary>
@@ -485,7 +646,7 @@ namespace Telegram.Host
                 switch (key)
                 {
                     case "base" or "edge" when v.ValueKind == JsonValueKind.Number && v.TryGetDouble(out var d) && double.IsFinite(d):
-                        values[key] = (int)Math.Clamp(Math.Round(d), 0, 100);
+                        values[key] = (int)Math.Clamp(HubSync.RoundHalfUp(d), 0, 100);
                         break;
                     case "tintDark" or "tintLight" or "rimColor" when v.ValueKind == JsonValueKind.String && Parse(v.GetString()) != null:
                         values[key] = v.GetString().ToLowerInvariant();
@@ -501,42 +662,93 @@ namespace Telegram.Host
             return values;
         }
 
-        private static bool ReadResolved(out JsonElement root, out long stamp)
+        /// <summary>
+        /// resolved.json, parsed once per change. Read sharing writing and deleting too: the agent
+        /// replaces the file by renaming another over it, and that fails while a reader holds it
+        /// without FILE_SHARE_DELETE (C-007).
+        /// </summary>
+        private static HubFile ReadResolved(out JsonElement root, out long stamp)
         {
             root = default;
             stamp = 0;
 
-            var info = new FileInfo(Resolved);
-            if (!info.Exists)
+            string key;
+            try
             {
-                return false;
+                var info = new FileInfo(Resolved);
+                if (!info.Exists)
+                {
+                    return HubFile.Missing;
+                }
+
+                stamp = info.LastWriteTimeUtc.Ticks;
+                key = $"{stamp}:{info.Length}";
+            }
+            catch
+            {
+                return HubFile.Error;
             }
 
-            stamp = info.LastWriteTimeUtc.Ticks;
-            var key = $"{stamp}:{info.Length}";
             if (key != _cacheKey)
             {
                 try
                 {
-                    var bytes = File.ReadAllBytes(Resolved);
+                    using var stream = new FileStream(Resolved, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
+                    using var copy = new MemoryStream();
+                    stream.CopyTo(copy);
+
+                    var document = JsonDocument.Parse(copy.ToArray());
                     _cache?.Dispose();
-                    _cache = JsonDocument.Parse(bytes);
+                    _cache = document;
                     _cacheKey = key;
+                }
+                catch (Exception ex) when (ex is FileNotFoundException or DirectoryNotFoundException)
+                {
+                    return HubFile.Missing;
                 }
                 catch
                 {
-                    return false;
+                    return HubFile.Error;
                 }
             }
 
             root = _cache.RootElement;
-            return root.ValueKind == JsonValueKind.Object && root.TryGetProperty("version", out var version) && version.ValueKind == JsonValueKind.Number && version.GetInt32() == 1;
+            return root.ValueKind == JsonValueKind.Object
+                && root.TryGetProperty("version", out var version) && version.ValueKind == JsonValueKind.Number && version.TryGetInt32(out var v) && v == 1
+                && root.TryGetProperty("apps", out var apps) && apps.ValueKind == JsonValueKind.Object
+                && apps.TryGetProperty("unigram", out var app) && app.ValueKind == JsonValueKind.Object
+                ? HubFile.Ok
+                : HubFile.Foreign;
+        }
+
+        /// <summary>Whether the agent runs: its single-instance mutex is there. Null: not known.</summary>
+        private static bool? AgentRunning()
+        {
+            try
+            {
+                if (Mutex.TryOpenExisting(AgentMutex, out var mutex))
+                {
+                    mutex.Dispose();
+                    return true;
+                }
+
+                return false;
+            }
+            catch (UnauthorizedAccessException)
+            {
+                // There, only not ours to open.
+                return true;
+            }
+            catch
+            {
+                return null;
+            }
         }
 
         /// <summary>The monitor the middle of the window is on, in physical pixels like the layout.</summary>
-        private static string MonitorOfWindow(JsonElement root)
+        private static string MonitorOfWindow(IntPtr hwnd, JsonElement root)
         {
-            if (!Win32.GetWindowRect(_hwnd, out var rect) || !root.TryGetProperty("layout", out var layout) || layout.ValueKind != JsonValueKind.Array)
+            if (!Win32.GetWindowRect(hwnd, out var rect) || !root.TryGetProperty("layout", out var layout) || layout.ValueKind != JsonValueKind.Array)
             {
                 return null;
             }
@@ -546,12 +758,12 @@ namespace Telegram.Host
 
             foreach (var monitor in layout.EnumerateArray())
             {
-                if (monitor.TryGetProperty("id", out var id) && id.ValueKind == JsonValueKind.String
-                    && monitor.TryGetProperty("rect", out var r) && r.ValueKind == JsonValueKind.Array && r.GetArrayLength() == 4)
+                if (monitor.ValueKind == JsonValueKind.Object
+                    && monitor.TryGetProperty("id", out var id) && id.ValueKind == JsonValueKind.String
+                    && monitor.TryGetProperty("rect", out var r) && r.ValueKind == JsonValueKind.Array && r.GetArrayLength() == 4
+                    && r[0].TryGetInt32(out var left) && r[1].TryGetInt32(out var top) && r[2].TryGetInt32(out var width) && r[3].TryGetInt32(out var height))
                 {
-                    var left = r[0].GetInt32();
-                    var top = r[1].GetInt32();
-                    if (x >= left && x < left + r[2].GetInt32() && y >= top && y < top + r[3].GetInt32())
+                    if (x >= left && x < left + width && y >= top && y < top + height)
                     {
                         return id.GetString();
                     }
@@ -582,9 +794,12 @@ namespace Telegram.Host
                 writer.WriteStartObject("values");
                 foreach (var (key, value) in values)
                 {
-                    switch (value)
+                    switch (HubSync.Round(value))
                     {
                         case int n:
+                            writer.WriteNumber(key, n);
+                            break;
+                        case long n:
                             writer.WriteNumber(key, n);
                             break;
                         case string s:
@@ -642,6 +857,112 @@ namespace Telegram.Host
             {
                 Logger.Error(ex);
             }
+        }
+
+        /// <summary>For the e2e driver: the glass in effect, the layer, and each window's values.</summary>
+        public static string Describe()
+        {
+            lock (_step)
+            {
+                return DescribeLocked();
+            }
+        }
+
+        private static string DescribeLocked()
+        {
+            var appearance = AppSettings.Appearance;
+            using var buffer = new MemoryStream();
+            using (var writer = new Utf8JsonWriter(buffer))
+            {
+                writer.WriteStartObject();
+                writer.WriteBoolean("present", _presence.IsPresent);
+                writer.WriteBoolean("layer", AppearanceSettings.HasGlassHubLayer);
+                writer.WriteBoolean("linked", AppearanceSettings.IsGlassHubLinked);
+                writer.WriteString("material", appearance.WindowMaterial.ToString());
+                writer.WriteNumber("base", appearance.BackgroundOpacity);
+                writer.WriteNumber("edge", appearance.SharedRim.Intensity);
+
+                writer.WriteStartArray("pending");
+                foreach (var key in _sync.PendingKeys)
+                {
+                    writer.WriteStringValue(key);
+                }
+
+                writer.WriteEndArray();
+
+                writer.WriteStartArray("windows");
+                lock (_lock)
+                {
+                    foreach (var hwnd in _order)
+                    {
+                        var glass = _glass.TryGetValue(hwnd, out var g) ? g : WindowGlass.None;
+                        writer.WriteStartObject();
+                        writer.WriteString("hwnd", $"0x{hwnd.ToInt64():x}");
+                        writer.WriteBoolean("main", hwnd == _order[0]);
+                        WriteOptional(writer, "material", glass.Material?.ToString());
+                        WriteOptional(writer, "base", glass.BackgroundOpacity);
+                        WriteOptional(writer, "tintDark", glass.TintDark is Color d ? Hex(d) : null);
+                        WriteOptional(writer, "tintLight", glass.TintLight is Color l ? Hex(l) : null);
+                        WriteOptional(writer, "corner", glass.CornerPreference);
+                        WriteOptional(writer, "border", glass.BorderColor is uint b ? $"0x{b:x8}" : null);
+                        writer.WriteEndObject();
+                    }
+                }
+
+                writer.WriteEndArray();
+                writer.WriteEndObject();
+            }
+
+            return Encoding.UTF8.GetString(buffer.ToArray());
+        }
+
+        private static void WriteOptional(Utf8JsonWriter writer, string name, string value)
+        {
+            if (value != null)
+            {
+                writer.WriteString(name, value);
+            }
+            else
+            {
+                writer.WriteNull(name);
+            }
+        }
+
+        private static void WriteOptional(Utf8JsonWriter writer, string name, long? value)
+        {
+            if (value is long n)
+            {
+                writer.WriteNumber(name, n);
+            }
+            else
+            {
+                writer.WriteNull(name);
+            }
+        }
+
+        private static WindowMaterial ToMaterial(string material)
+        {
+            return material switch
+            {
+                "none" => WindowMaterial.None,
+                "acrylic" => WindowMaterial.Acrylic,
+                _ => WindowMaterial.BlurBehind
+            };
+        }
+
+        private static int Corner(string cornerMode)
+        {
+            return cornerMode switch { "square" => 1, "small" => 3, _ => 2 };
+        }
+
+        private static uint Border(string rim, string color)
+        {
+            return rim switch
+            {
+                "none" => 0xFFFFFFFE,
+                "color" when Parse(color) is Color x => (uint)(x.R | (x.G << 8) | (x.B << 16)),
+                _ => 0xFFFFFFFF
+            };
         }
 
         private static Color? Parse(string hex)
