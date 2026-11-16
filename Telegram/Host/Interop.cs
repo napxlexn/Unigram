@@ -208,6 +208,8 @@ namespace Telegram.Host
         // dwmapi.h. 38 is the documented 22H2+ attribute; 1029 is the undocumented one that
         // shipped first in 22000 and is the only way to get Mica on the original Windows 11.
         public const int DWMWA_USE_IMMERSIVE_DARK_MODE = 20;
+        public const int DWMWA_WINDOW_CORNER_PREFERENCE = 33;
+        public const int DWMWA_BORDER_COLOR = 34;
         public const int DWMWA_SYSTEMBACKDROP_TYPE = 38;
         public const int DWMWA_MICA_EFFECT = 1029;
 
@@ -239,6 +241,25 @@ namespace Telegram.Host
 
             var value = dark ? 1 : 0;
             return DwmSetWindowAttribute(hwnd, DWMWA_USE_IMMERSIVE_DARK_MODE, ref value, sizeof(int)) >= 0;
+        }
+
+        /// <summary>
+        /// DWM_WINDOW_CORNER_PREFERENCE: 0 the system's, 1 square, 2 rounded, 3 small. Windows 11 only;
+        /// older builds refuse it, which is the same as leaving it alone.
+        /// </summary>
+        public static bool SetCornerPreference(IntPtr hwnd, int preference)
+        {
+            return hwnd != IntPtr.Zero && DwmSetWindowAttribute(hwnd, DWMWA_WINDOW_CORNER_PREFERENCE, ref preference, sizeof(int)) >= 0;
+        }
+
+        /// <summary>
+        /// The one-pixel border Windows 11 draws around a window: a COLORREF, 0xFFFFFFFE for none
+        /// (DWMWA_COLOR_NONE - seamless, as AI Limits has it) or 0xFFFFFFFF for the system's.
+        /// </summary>
+        public static bool SetBorderColor(IntPtr hwnd, uint color)
+        {
+            var value = unchecked((int)color);
+            return hwnd != IntPtr.Zero && DwmSetWindowAttribute(hwnd, DWMWA_BORDER_COLOR, ref value, sizeof(int)) >= 0;
         }
 
         public static bool SetBackdrop(IntPtr hwnd, bool enabled)

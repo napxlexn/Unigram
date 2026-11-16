@@ -49,6 +49,8 @@ namespace Telegram.Views.Settings
 
         protected override void OnNavigatedTo(NavigationEventArgs e)
         {
+            AppearanceSettings.ExternalChanged += OnExternalChanged;
+
             if (ViewModel.Window.UpdateChatTheme(ActualTheme, null, null, null, null))
             {
                 ViewModel.Aggregator.Publish(new UpdateDefaultBackground(false, ViewModel.ClientService.GetDefaultBackground(false)));
@@ -142,8 +144,15 @@ namespace Telegram.Views.Settings
 
         private MessageBubbleBackgroundCoordinator _background;
 
+        private void OnExternalChanged(object sender, EventArgs e)
+        {
+            // GlassHub runs on the main window's thread; a page in another window gets it queued.
+            ViewModel?.BeginOnUIThread(() => ViewModel?.RefreshExternal());
+        }
+
         protected override void OnNavigatedFrom(NavigationEventArgs e)
         {
+            AppearanceSettings.ExternalChanged -= OnExternalChanged;
             ViewModel.PropertyChanged -= OnPropertyChanged;
             ViewModel.Aggregator.Unsubscribe(this);
         }

@@ -530,6 +530,16 @@
                                              Glyph="&#xE7A7;" />
                 </controls:HeaderedControl>
 
+                <!-- Only while GlassHub takes the glass changes made here: where they go is the user's choice. -->
+                <controls:HeaderedControl Header="GlassHub"
+                                          Footer="{x:Bind ViewModel.GlassHubFooter}"
+                                          Visibility="{x:Bind ViewModel.IsGlassHubLinked, Mode=OneWay}">
+                    <CheckBox common:ToggleHelper.IsChecked="{x:Bind ViewModel.GlassHubAllMonitors, Mode=TwoWay}"
+                              AutomationProperties.Name="{x:Bind ViewModel.GlassHubAllMonitorsText}"
+                              Content="{x:Bind ViewModel.GlassHubAllMonitorsText}"
+                              Style="{StaticResource SettingsCheckBoxStyle}" />
+                </controls:HeaderedControl>
+
                 <controls:HeaderedControl Header="Прозорість"
                                           Footer="Матеріал вікна потребує увімкнених ефектів прозорості в Windows. Розмиття показує розмиті вікна позаду, акрил — те саме під тінтом Windows.">
                     <Grid Background="{ThemeResource SettingsItemBackground}"

@@ -456,6 +456,41 @@ namespace Telegram.Services.Settings
             _owner.AddOrUpdateValue(_prefix + key, value);
         }
 
+        /// <summary>
+        /// Gives the bubbles' rim each setting it does not have yet, as the shared rim has it now.
+        /// Called when the bubbles get a rim of their own: from then on the two are apart, where
+        /// otherwise everything never set on the bubbles would go on following the shared rim.
+        /// </summary>
+        public void Snapshot()
+        {
+            if (IsShared)
+            {
+                return;
+            }
+
+            var color = _owner.RimCustomColor;
+
+            Keep("RimStyle", (int)_owner.RimStyle);
+            Keep("RimIntensity", _owner.RimIntensity);
+            Keep("RimColorMode", (int)_owner.RimColorMode);
+            Keep("RimCustomColor", unchecked((int)((uint)color.A << 24 | (uint)color.R << 16 | (uint)color.G << 8 | color.B)));
+            Keep("RimLight", (int)_owner.RimLight);
+            Keep("RimAnimation", (int)_owner.RimAnimation);
+            Keep("RimAnimationIntensity", _owner.RimAnimationIntensity);
+            Keep("RimWidth", _owner.RimWidth);
+            Keep("RimSmoothing", (int)_owner.RimSmoothing);
+            Keep("RimHover", (int)_owner.RimHover);
+            Keep("RimHoverIntensity", _owner.RimHoverIntensity);
+        }
+
+        private void Keep(string key, int value)
+        {
+            if (Get(key, int.MinValue) == int.MinValue)
+            {
+                Set(key, value);
+            }
+        }
+
         public RimStyle Style
         {
             get => IsShared ? _owner.RimStyle : (RimStyle)Get("RimStyle", (int)_owner.RimStyle);
@@ -549,6 +584,7 @@ namespace Telegram.Services.Settings
             : base("Theme")
         {
             Migrate();
+            MigrateRadii();
         }
 
         private string _emojiSet;
@@ -766,6 +802,33 @@ namespace Telegram.Services.Settings
         }
 
         /// <summary>
+        /// Raised when the window's glass settings were changed from outside the app - by GlassHub,
+        /// the one panel for all of the glass skins - so that an open appearance page shows the new
+        /// values instead of writing its stale ones back.
+        /// </summary>
+        public static event EventHandler ExternalChanged;
+
+        public static void RaiseExternalChanged()
+        {
+            ExternalChanged?.Invoke(null, EventArgs.Empty);
+        }
+
+        /// <summary>
+        /// GlassHub is there and takes the glass changes made here - set by the Win32 host's bridge
+        /// to it. The appearance page then shows where they go (<see cref="GlassHubAllMonitors"/>).
+        /// </summary>
+        public static bool IsGlassHubLinked { get; private set; }
+
+        public static void SetGlassHubLinked(bool linked)
+        {
+            if (IsGlassHubLinked != linked)
+            {
+                IsGlassHubLinked = linked;
+                RaiseExternalChanged();
+            }
+        }
+
+        /// <summary>
         /// Raised when <see cref="WallpaperOpacity"/> changes.
         /// </summary>
         public static event EventHandler WallpaperOpacityChanged;
@@ -808,6 +871,15 @@ namespace Telegram.Services.Settings
         {
             get => _backgroundOpacity ??= Math.Clamp(GetValueOrDefault("BackgroundOpacity", 70), 10, 100);
             set => AddOrUpdateValue(ref _backgroundOpacity, "BackgroundOpacity", Math.Clamp(value, 10, 100));
+        }
+
+        // Where a glass change made here goes in GlassHub: for Telegram on every monitor, or only
+        // for the monitor the window is on.
+        private static bool? _glassHubAllMonitors;
+        public bool GlassHubAllMonitors
+        {
+            get => _glassHubAllMonitors ??= GetValueOrDefault("GlassHubAllMonitors", true);
+            set => AddOrUpdateValue(ref _glassHubAllMonitors, "GlassHubAllMonitors", value);
         }
 
         public static event EventHandler PaneMaterialChanged;
@@ -884,6 +956,48 @@ namespace Telegram.Services.Settings
             value = value < 0 ? -1 : Math.Clamp(value, 0, RadiusTree.Maximum);
             _radii[id] = value;
             AddOrUpdateValue("Radius." + id, value);
+        }
+
+        /// <summary>
+        /// Before the tree there were three sliders - headers, cards, controls - and what they
+        /// were set to carries over onto those categories. Only while nothing in the tree has been
+        /// set: a radius chosen there since is the newer choice, and the old keys just go.
+        /// </summary>
+        private void MigrateRadii()
+        {
+            var legacy = new[] { ("HeaderRadius", RadiusTree.Headers), ("CardRadius", RadiusTree.Cards), ("ControlRadius", RadiusTree.Controls) };
+
+            var found = false;
+            foreach (var (key, _) in legacy)
+            {
+                found |= _container.ContainsKey(key);
+            }
+
+            if (!found)
+            {
+                return;
+            }
+
+            var untouched = true;
+            foreach (var id in RadiusTree.All())
+            {
+                if (_container.ContainsKey("Radius." + id))
+                {
+                    untouched = false;
+                    break;
+                }
+            }
+
+            foreach (var (key, id) in legacy)
+            {
+                var value = GetValueOrDefault(key, -1);
+                if (untouched && value >= 0)
+                {
+                    SetRadius(id, value);
+                }
+
+                _container.Remove(key);
+            }
         }
 
         // Every slider moves every radius at once.

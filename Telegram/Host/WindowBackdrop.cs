@@ -78,8 +78,12 @@ namespace Telegram.Host
             _presenter.ActualThemeChanged += OnActualThemeChanged;
             AppearanceSettings.MaterialChanged += OnMaterialChanged;
             AppearanceSettings.BackgroundOpacityChanged += OnMaterialChanged;
+            GlassHub.WindowChanged += OnMaterialChanged;
 
             _windows[hwnd] = this;
+
+            // The first window is the main one; GlassHub follows it to pick the monitor.
+            GlassHub.Start(hwnd);
 
             Update();
         }
@@ -91,8 +95,18 @@ namespace Telegram.Host
             _presenter.ActualThemeChanged -= OnActualThemeChanged;
             AppearanceSettings.MaterialChanged -= OnMaterialChanged;
             AppearanceSettings.BackgroundOpacityChanged -= OnMaterialChanged;
+            GlassHub.WindowChanged -= OnMaterialChanged;
 
             _windows.Remove(_hwnd);
+
+            var next = IntPtr.Zero;
+            foreach (var other in _windows.Keys)
+            {
+                next = other;
+                break;
+            }
+
+            GlassHub.Forget(_hwnd, next);
 
             if (_active)
             {
@@ -190,6 +204,10 @@ namespace Telegram.Host
 
             _background.Color = color;
 
+            // GlassHub's corners and border, or the system's when it has none.
+            Win32.SetCornerPreference(_hwnd, GlassHub.CornerPreference ?? 0);
+            Win32.SetBorderColor(_hwnd, GlassHub.BorderColor ?? 0xFFFFFFFF);
+
             if (_presenter.Background != _background)
             {
                 _presenter.Background = _background;
@@ -239,7 +257,7 @@ namespace Telegram.Host
                 return _settings.GetColorValue(UIColorType.Background);
             }
 
-            return _presenter.ActualTheme == ElementTheme.Dark ? DarkTint : LightTint;
+            return _presenter.ActualTheme == ElementTheme.Dark ? GlassHub.TintDark ?? DarkTint : GlassHub.TintLight ?? LightTint;
         }
     }
 }

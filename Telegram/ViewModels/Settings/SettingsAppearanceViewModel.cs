@@ -553,6 +553,55 @@ namespace Telegram.ViewModels.Settings
                 new SettingsOptionItem<WindowMaterial>(WindowMaterial.Mica, "Mica"),
             };
 
+        /// <summary>
+        /// The glass settings changed outside the page (GlassHub): the controls show them again.
+        /// </summary>
+        public void RefreshExternal()
+        {
+            RaisePropertyChanged(nameof(BackgroundOpacity));
+            RaisePropertyChanged(nameof(WindowMaterialIndex));
+            RaiseRimChanged();
+            RaisePropertyChanged(nameof(IsGlassHubLinked));
+        }
+
+        #region GlassHub
+
+        /// <summary>
+        /// GlassHub takes the glass changes made here: the material, the background opacity and the
+        /// rim brightness. Only then is there a choice of where they go.
+        /// </summary>
+        public bool IsGlassHubLinked => AppearanceSettings.IsGlassHubLinked;
+
+        /// <summary>
+        /// On: a change is for Telegram on every monitor. Off: only for the monitor the window is on.
+        /// </summary>
+        public bool GlassHubAllMonitors
+        {
+            get => AppSettings.Appearance.GlassHubAllMonitors;
+            set
+            {
+                if (AppSettings.Appearance.GlassHubAllMonitors != value)
+                {
+                    AppSettings.Appearance.GlassHubAllMonitors = value;
+                    RaisePropertyChanged();
+                }
+            }
+        }
+
+        // The fork's own settings are written in Ukrainian. GlassHub is shared by the skins, which
+        // all speak Ukrainian and English, so this choice is in English too when Telegram is.
+        private static bool IsUkrainian => LocaleService.Current.Id == "uk";
+
+        public string GlassHubAllMonitorsText => IsUkrainian
+            ? "Для всіх моніторів"
+            : "For all monitors";
+
+        public string GlassHubFooter => IsUkrainian
+            ? "Матеріал вікна, непрозорість фону та яскравість обідка, змінені тут, ідуть у GlassHub. Увімкнено — для Telegram на всіх моніторах; вимкнено — лише для монітора, на якому вікно."
+            : "Window material, background opacity and rim brightness changed here go to GlassHub. On — for Telegram on every monitor; off — only for the monitor the window is on.";
+
+        #endregion
+
         public int WindowMaterialIndex
         {
             get => Math.Max(0, WindowMaterialOptions.FindIndex(x => x.Value == AppSettings.Appearance.WindowMaterial));
@@ -1130,7 +1179,7 @@ namespace Telegram.ViewModels.Settings
         /// Everything that draws glass draws it again: the chat's colours and fills, the headers,
         /// the footer, the side pane.
         /// </summary>
-        private static void ApplyGlass()
+        internal static void ApplyGlass()
         {
             ApplyMessageStyle();
             AppearanceSettings.RaiseGlassHeaderChanged();
