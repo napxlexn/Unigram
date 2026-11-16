@@ -26,6 +26,7 @@ timestamp: "2026-10-20T15:02:15+00:00"
 * `Telegram.Generators/`
 * `Telegram.Generators.Cli/`
 * `Telegram.Generators.WinRT/`
+* `Telegram.GlassHub.Tests/` — консоль net10.0: міст до GlassHub (`Telegram/Host/GlassHubSync.cs`) проти тест-векторів, спільних із DiscordGlass
 * `Telegram.Modern.slnx`
 * `Telegram.Msix/`
 * `Telegram.Msix.Modern/`

@@ -128,3 +128,28 @@ UI: блок «Прозорість» у `Views/Settings/SettingsAppearancePage.
 старе. Правила узгодження — як `HubSync` у DiscordGlass (там юніт-тести). Перевірка — `D:\GlassHub\e2e\unigram.mjs`.
 Після збірки: `editbin /SUBSYSTEM:WINDOWS` для Telegram.exe; запуск — активацією пакета з аргументами
 (`D:\GlassHub\e2e\activate.ps1`), псевдонім `TelegramWin32.exe` аргументів активації не дає («No activation arguments»).
+
+### Шар замість запису в налаштування (17.11.2026, C-040, C-041, C-053, C-007, C-024)
+- **Шар.** Значення GlassHub більше не пишуться в `BackgroundOpacity`, `WindowMaterial`, `RimIntensity` LocalSettings:
+  `AppearanceSettings.SetGlassHubLayer(true)` вмикає шар у пам'яті, і ці властивості читають його (порожній ключ — власне
+  значення), а сетери, поки шар є, пишуть у шар — тож сторінка «Оформлення» без змін показує й змінює значення GlassHub,
+  а міст відправляє їх агенту. «Вимкнено в GlassHub» (`Off`) — теж лише в шарі. Імпорт — зі знятим шаром, тобто власні
+  значення Telegram.
+- **GlassHub зник** (`HubPresence` у `Host/GlassHubSync.cs`): `resolved.json` немає / не читається / чужий формат довше
+  10 с; агент не працює (`Mutex.TryOpenExisting(@"Local\GlassHub.Single")`) довше 90 с, або не працює і
+  `%LOCALAPPDATA%\Programs\GlassHub\glasshub.exe` немає — одразу. Тоді `Detach()`: шар знято, у вікон немає значень
+  GlassHub, події й тематичний прохід лише для того, що змінилося. Одинична помилка читання — крок пропускається.
+  Встановлений, але не запущений GlassHub не показує своїх значень.
+- **Спільні тест-вектори.** `HubSync` і `HubPresence` винесено в `Host/GlassHubSync.cs` без залежностей від застосунку;
+  `Telegram.GlassHub.Tests` (консоль net10.0, не в рішенні, `dotnet run -c Release`) проганяє
+  `hubsync.vectors.json` — байт у байт той самий файл, що й `D:\DiscordGlass\tests\hubsync.vectors.json`, і звіряє копії.
+  Відмінності від TS прибрано: числа однакові з точністю до цілого (як `Math.round`), правки йдуть округленими,
+  «забрано» скидається для всіх, що чекають. `ToLocal` — параметр `HubSync`, як у TS.
+- **C-007.** `resolved.json` читається через `FileStream` з `FileShare.ReadWrite | FileShare.Delete`: агент може замінити
+  файл перейменуванням, поки форк його читає.
+- **C-024.** Кожне вікно — значення свого монітора: `GlassHub.Register/Unregister` для кожного `WindowBackdrop`,
+  `GlassHub.For(hwnd)` → `WindowGlass` (матеріал, непрозорість тону, тон, кути, ободок). Головне вікно (перше) й
+  вікна на його моніторі — шар і значення головного; вікно на іншому моніторі — значення того монітора для всього, що
+  малює саме. Загальні для застосунку (поверхні сторінок, яскравість обідка) — за головним вікном. Таймер — на потоці
+  головного вікна; закрилося головне — переходить до наступного. Перевірка: e2e-команда `glasshub` (JSON: шар, чинні
+  значення, вікна).

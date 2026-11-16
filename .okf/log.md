@@ -1,5 +1,8 @@
 # Directory Update Log
 
+## 2026-11-17
+* **update**: GlassHub bridge: GlassHub's values are an in-memory layer over the appearance settings, never written to LocalSettings (C-040); HubPresence - own look back when resolved.json is gone 10 s or the agent is stopped 90 s / uninstalled (C-041); HubSync/HubPresence moved to Host/GlassHubSync.cs and run against the vectors shared with DiscordGlass by Telegram.GlassHub.Tests (C-053); resolved.json read with FileShare.ReadWrite|Delete (C-007); per-window values for every window's monitor (C-024)
+
 ## 2026-11-16
 * **update**: W6: GlassHub 'For all monitors' checkbox on the appearance page (GlassHubAllMonitors, default on, shown only while GlassHub takes the changes: AppearanceSettings.IsGlassHubLinked); edits.json carries allMonitors (contract K5); texts uk/en by LocaleService
 
