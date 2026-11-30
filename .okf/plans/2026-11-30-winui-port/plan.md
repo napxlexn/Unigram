@@ -143,9 +143,9 @@ Modify `Navigation/WindowContext.WinUI.cs` (`SupportsWindowMaterials => true`, `
 нового значення enum не додаємо, збережені налаштування не мігруються; типове значення для незбережених → `Capsule`), сторінка «Вигляд» і ViewModel.
 Джерело нашої логіки: `git show c01ca4e55:Telegram/Views/ChatView.xaml.cs` (`HeaderGlass`, `ProgressiveGlass`, `UpdateMessagesClip`, `_headerInset`).
 
-- [ ] «Острівці»: upstream як є + наше скло-«шкіра» на `HeaderCard`; скло картки смуг — у хості **поза** `ClipperOuter`, геометрія з `_cardOffsetAnimation`/`_cardSizeAnimation`.
-- [ ] «Капсула» (за замовчуванням): `LeadingSpacing = 0`, шапка й картка в одному `SmoothGlass`-хості (`HeaderGlass`), розмір/зсув — вирази від анімацій картки; `RootGrid` у рядку 0 (повідомлення під склом), `HeaderScrim` прихований, кліп повідомлень по контуру капсули.
-- [ ] «Скло» = docked + скло на всю ширину; «Скло з переходом» = `ProgressiveGlass` замість `HeaderScrim`.
+- [x] «Острівці»: upstream як є + наше скло-«шкіра» на `HeaderCard`; скло картки смуг — у хості **поза** `ClipperOuter`, геометрія з `_cardOffsetAnimation`/`_cardSizeAnimation`. Зроблено простіше: картка смуг — пензель `SolidGaussianBrush` на самій картці, яку `SlidePanel` уже обрізає анімованою геометрією (03383fe58).
+- [x] «Капсула» (за замовчуванням): `LeadingSpacing = 0`, шапка й картка в одному `SmoothGlass`-хості (`HeaderGlass`), розмір/зсув — вирази від анімацій картки; `RootGrid` у рядку 0 (повідомлення під склом), `HeaderScrim` прихований, кліп повідомлень по контуру капсули. 654b10da7: `CapsuleGlass` + `SlidePanel.CardBounds` + `SmoothGlass.BindHeight`; замість переносу `RootGrid` — `ContentPanel` з від'ємним відступом (`ContentPanelMargin`); кліп — за кінцевою висотою смуг. Користувач обрав одну капсулу (2026-11-30).
+- [ ] «Скло» = docked + скло на всю ширину; «Скло з переходом» = `ProgressiveGlass` замість `HeaderScrim`. «Суцільна» зроблена (шапка від краю до краю); «Скло з переходом» поки = капсула-острівець + `HeaderScrim` upstream.
 - [ ] Видалити дублікати: `UpdateBarShapes`, `UpdateBarsClip`, `HeaderSeparator`, частину `UpdateProfileShape`. Банер — через `_clipperTranslation`; `AnimatedHeight` = `_headerInset` + `LeadingSpacing`.
 - [ ] Перевірка в кожному режимі: відкрити/закрити закріплене, смугу перекладу, групового дзвінка, форум-теми й пошук; прокрутка під склом; 100/125/175 %; без смикання під час анімацій.
 - [ ] Коміт.
