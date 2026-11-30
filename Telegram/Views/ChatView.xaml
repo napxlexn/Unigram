@@ -1261,7 +1261,22 @@
                     Margin="12,0"
                     Grid.Row="4" />
 
+            <!-- The composer's glass across the whole width, for the bar and the fading styles. -->
+            <Border x:Name="InputGlassBand"
+                    Visibility="Collapsed"
+                    IsHitTestVisible="False"
+                    VerticalAlignment="Bottom"
+                    Grid.Row="4" />
+
+            <!-- Under a capsule composer the messages go on beside it, hidden: this keeps the
+                 pointer off them there. -->
+            <Border x:Name="FooterHitBlock"
+                    Background="Transparent"
+                    Visibility="Collapsed"
+                    Grid.Row="4" />
+
             <Grid x:Name="Footer"
+                  SizeChanged="Footer_SizeChanged"
                   Grid.Row="4">
                 <Border x:Name="FooterScrim"
                         SizeChanged="FooterScrim_SizeChanged"
@@ -1275,6 +1290,12 @@
                 <Rectangle x:Name="FooterShadow"
                            RadiusX="24"
                            RadiusY="24" />
+
+                <!-- The composer's glass in its own shape, for the fork's composer styles. -->
+                <Border x:Name="TextGlass"
+                        Visibility="Collapsed"
+                        IsHitTestVisible="False"
+                        CornerRadius="24" />
 
                 <ContentControl x:Name="TextArea"
                                 IsTabStop="False"
@@ -1649,6 +1670,10 @@
 
                 <Grid x:Name="ChatFooter"
                       CornerRadius="24">
+                    <!-- The glass and its rim, drawn by SmoothGlass so that the corners stay smooth. -->
+                    <Border x:Name="ChatFooterGlass"
+                            IsHitTestVisible="False"
+                            CornerRadius="24" />
                     <chats:ChatBottomButton x:Name="ButtonAction"
                                             LosingFocus="ButtonAction_LosingFocus"
                                             Click="{x:Bind ViewModel.Action}"

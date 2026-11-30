@@ -7573,7 +7573,9 @@ namespace Telegram.Views
             ComposerHeaderReference.CornerRadius = new CornerRadius(4, reference, reference, 4);
 
             TextRoot.CornerRadius =
+                TextGlass.CornerRadius =
                 ChatFooter.CornerRadius =
+                ChatFooterGlass.CornerRadius =
                 ChatRecord.CornerRadius =
                 ManagePanel.CornerRadius =
                 ButtonAction.CornerRadius = new CornerRadius(surface);
@@ -7819,6 +7821,10 @@ namespace Telegram.Views
                 ContentPanel.Margin = ContentPanelMargin();
                 UpdateMessagesHeaderPadding();
             }
+
+            // Every activation and theme change passes here, so the composer and the channel's
+            // footer follow too.
+            UpdateInputStyle(dark);
         }
 
         // How far the bars sit inside the capsule's sides, and how much glass it keeps below them.
@@ -7886,14 +7892,18 @@ namespace Telegram.Views
         /// the top, nor round its rounded corners, nor down the strips beside it - the history's
         /// edge follows the capsule's outline down to its bottom, and is the full width from there
         /// on. Drawn for the height the bars are going to: a path cannot follow an animation, so
-        /// for the moment the card slides the clip is already where it will end.
+        /// for the moment the card slides the clip is already where it will end. Under a capsule
+        /// composer the same at the bottom: the messages go on only inside its outline, so that
+        /// what passes under it is under its glass at once.
         /// </summary>
         private void UpdateCapsuleClip()
         {
             var visual = ElementComposition.GetElementVisual(MessagesRoot);
 
-            var joined = CapsuleGlass.Visibility == Visibility.Visible;
-            if (!joined || MessagesRoot.ActualWidth < 1 || CapsuleGlass.ActualWidth < 1)
+            var joined = CapsuleGlass.Visibility == Visibility.Visible && CapsuleGlass.ActualWidth >= 1;
+            var underlay = _footerUnderlay && Footer.ActualWidth >= 1 && Footer.ActualHeight >= 1;
+
+            if ((!joined && !underlay) || MessagesRoot.ActualWidth < 1)
             {
                 if (_capsuleClipped)
                 {
@@ -7904,41 +7914,88 @@ namespace Telegram.Views
                 return;
             }
 
-            Windows.Foundation.Point origin;
+            var width = (float)MessagesRoot.ActualWidth;
+            var height = (float)MessagesRoot.ActualHeight;
+
+            using var builder = new CanvasPathBuilder(Microsoft.Graphics.Canvas.CanvasDevice.GetSharedDevice());
+
+            // Where the outline comes back to on the left: the capsule's bottom, or far above.
+            var below = -8192f;
+
             try
             {
-                origin = CapsuleGlass.TransformToVisual(MessagesRoot).TransformPoint(default);
+                if (joined)
+                {
+                    var origin = CapsuleGlass.TransformToVisual(MessagesRoot).TransformPoint(default);
+
+                    var bars = ClipperOuter.Visibility == Visibility.Visible && BarsHeight > 0
+                        ? BarsHeight + CapsuleInset
+                        : 0;
+
+                    var left = (float)origin.X;
+                    var right = left + (float)CapsuleGlass.ActualWidth;
+                    var top = (float)origin.Y;
+                    var bottom = top + (float)Header.Height + bars;
+                    var radius = (float)Math.Min(CapsuleGlass.CornerRadius.TopLeft, (bottom - top) / 2);
+
+                    builder.BeginFigure(0, bottom);
+                    builder.AddLine(left + radius, bottom);
+                    AddCorner(builder, left, bottom - radius, radius);
+                    builder.AddLine(left, top + radius);
+                    AddCorner(builder, left + radius, top, radius);
+                    builder.AddLine(right - radius, top);
+                    AddCorner(builder, right, top + radius, radius);
+                    builder.AddLine(right, bottom - radius);
+                    AddCorner(builder, right - radius, bottom, radius);
+                    builder.AddLine(width, bottom);
+
+                    below = bottom;
+                }
+                else
+                {
+                    builder.BeginFigure(0, below);
+                    builder.AddLine(width, below);
+                }
+
+                if (underlay)
+                {
+                    // Clockwise round the composer from its top right: the strip above it is the
+                    // full width, and the corners of its rounded top are left out of it.
+                    var origin = Footer.TransformToVisual(MessagesRoot).TransformPoint(default);
+                    var shape = ChatFooter.Visibility == Visibility.Visible ? ChatFooter.CornerRadius : TextRoot.CornerRadius;
+
+                    var left = (float)origin.X;
+                    var top = (float)origin.Y;
+                    var right = left + (float)Footer.ActualWidth;
+                    var bottom = top + (float)Footer.ActualHeight;
+                    var upper = (float)Math.Min(shape.TopLeft, Footer.ActualHeight / 2);
+                    var lower = (float)Math.Min(shape.BottomLeft, Footer.ActualHeight / 2);
+
+                    builder.AddLine(width, top);
+                    builder.AddLine(right - upper, top);
+                    AddCorner(builder, right, top + upper, upper);
+                    builder.AddLine(right, bottom - lower);
+                    AddCorner(builder, right - lower, bottom, lower);
+                    builder.AddLine(left + lower, bottom);
+                    AddCorner(builder, left, bottom - lower, lower);
+                    builder.AddLine(left, top + upper);
+                    AddCorner(builder, left + upper, top, upper);
+                    builder.AddLine(0, top);
+                }
+                else
+                {
+                    var far = height + 8192;
+                    builder.AddLine(width, far);
+                    builder.AddLine(0, far);
+                }
             }
             catch
             {
+                // Not in the same tree for a moment, while it is being taken down.
                 return;
             }
 
-            var bars = ClipperOuter.Visibility == Visibility.Visible && BarsHeight > 0
-                ? BarsHeight + CapsuleInset
-                : 0;
-
-            var width = (float)MessagesRoot.ActualWidth;
-            var left = (float)origin.X;
-            var right = left + (float)CapsuleGlass.ActualWidth;
-            var top = (float)origin.Y;
-            var bottom = top + (float)Header.Height + bars;
-            var radius = (float)Math.Min(CapsuleGlass.CornerRadius.TopLeft, (bottom - top) / 2);
-            var far = bottom + 8192;
-
-            using var builder = new CanvasPathBuilder(Microsoft.Graphics.Canvas.CanvasDevice.GetSharedDevice());
-            builder.BeginFigure(0, far);
-            builder.AddLine(0, bottom);
-            builder.AddLine(left + radius, bottom);
-            builder.AddArc(new Vector2(left, bottom - radius), radius, radius, 0, CanvasSweepDirection.Clockwise, CanvasArcSize.Small);
-            builder.AddLine(left, top + radius);
-            builder.AddArc(new Vector2(left + radius, top), radius, radius, 0, CanvasSweepDirection.Clockwise, CanvasArcSize.Small);
-            builder.AddLine(right - radius, top);
-            builder.AddArc(new Vector2(right, top + radius), radius, radius, 0, CanvasSweepDirection.Clockwise, CanvasArcSize.Small);
-            builder.AddLine(right, bottom - radius);
-            builder.AddArc(new Vector2(right - radius, bottom), radius, radius, 0, CanvasSweepDirection.Clockwise, CanvasArcSize.Small);
-            builder.AddLine(width, bottom);
-            builder.AddLine(width, far);
+            builder.AddLine(0, below);
             builder.EndFigure(CanvasFigureLoop.Closed);
 
             var compositor = visual.Compositor;
@@ -7946,6 +8003,281 @@ namespace Telegram.Views
             visual.Clip = compositor.CreateGeometricClip(geometry);
             _capsuleClipped = true;
         }
+
+        // A quarter round to the given point, or a corner where there is no radius.
+        private static void AddCorner(CanvasPathBuilder builder, float x, float y, float radius)
+        {
+            if (radius > 0)
+            {
+                builder.AddArc(new Vector2(x, y), radius, radius, 0, CanvasSweepDirection.Clockwise, CanvasArcSize.Small);
+            }
+            else
+            {
+                builder.AddLine(x, y);
+            }
+        }
+
+        #region Glass composer
+
+        // Whether the style gives the composer glass of its own; not shown while a channel's
+        // footer, which has its own, is there instead.
+        private bool _textGlass;
+
+        // Whether the messages go on under the composer, clipped to its outline.
+        private bool _footerUnderlay;
+
+        // How far the scroll bar stops short of the bottom: above a composer the messages pass
+        // under, not hidden beneath it.
+        private double _footerScrollBarInset;
+
+        // What the template gives them, which the original style puts back.
+        private Brush _textRootBackground;
+        private Brush[] _sideOriginals;
+        private bool _chatFooterHooked;
+
+        /// <summary>
+        /// The composer as <see cref="Services.Settings.AppearanceSettings.InputStyle"/> wants it:
+        /// upstream's island; glass in its own rounded shape with the messages going on under it;
+        /// a band of glass the whole width; or glass rising from the bottom and fading out above
+        /// it. The side buttons' islands and the channel's footer wear the same glass. The shadow
+        /// under the composer and upstream's fade go under glass: they show through it.
+        /// </summary>
+        private void UpdateInputStyle(bool dark)
+        {
+            if (ViewModel == null)
+            {
+                return;
+            }
+
+            _textRootBackground ??= TextRoot.Background;
+            _sideOriginals ??= Array.ConvertAll(_sideBackgrounds, x => x.Background);
+
+            if (!_chatFooterHooked)
+            {
+                _chatFooterHooked = true;
+                ChatFooter.RegisterPropertyChangedCallback(VisibilityProperty, OnChatFooterVisibilityChanged);
+            }
+
+            var preview = FromPreview || ViewModel.IsSavedMessagesTab;
+            var style = preview
+                ? Services.Settings.InputStyle.Original
+                : AppSettings.Appearance.InputStyle;
+            var kind = AppSettings.Appearance.InputGlass is var chosen && chosen != Services.Settings.GlassKind.Original
+                ? chosen
+                : Services.Settings.GlassKind.Frosted;
+            var footerKind = AppSettings.Appearance.FooterGlass is var footer && footer != Services.Settings.GlassKind.Original
+                ? footer
+                : Services.Settings.GlassKind.Frosted;
+
+            var rim = AppSettings.Appearance.RimOnPanels;
+
+            SmoothGlass.Detach(TextGlass);
+            SmoothGlass.Detach(InputGlassBand);
+            ProgressiveGlass.Detach(InputGlassBand);
+            _textGlass = false;
+            InputGlassBand.Visibility = Visibility.Collapsed;
+            InputGlassBand.Background = null;
+
+            var original = style == Services.Settings.InputStyle.Original;
+
+            // The channel's footer in the footer glass, with its rim, in every style: the fork's
+            // footer, which upstream's island button only tints.
+            SmoothGlass.Attach(ChatFooterGlass, footerKind, dark, rim: rim);
+            if (SmoothGlass.IsAttached(ChatFooterGlass))
+            {
+                ButtonAction.Background = new SolidColorBrush(Colors.Transparent);
+            }
+            else
+            {
+                ButtonAction.ClearValue(Control.BackgroundProperty);
+            }
+
+            // Glass of its own colour under the composer, as strong as the setting asks, so that
+            // it stays a field on the glass and does not melt into it.
+            if (original)
+            {
+                TextRoot.Background = _textRootBackground;
+            }
+            else
+            {
+                var fill = Glass.Resolve(kind, dark).Tint ?? (dark ? Color.FromArgb(0xFF, 0x20, 0x20, 0x24) : Color.FromArgb(0xFF, 0xFF, 0xFF, 0xFF));
+                fill.A = (byte)(255 * AppSettings.Appearance.InputFill / 100);
+                TextRoot.Background = new SolidColorBrush(fill);
+            }
+
+            // The side buttons' islands in the same glass.
+            for (int i = 0; i < _sideBackgrounds.Length; i++)
+            {
+                var background = _sideBackgrounds[i];
+                if (original)
+                {
+                    SmoothGlass.Detach(background);
+                    background.Background = _sideOriginals[i];
+                }
+                else
+                {
+                    SmoothGlass.Attach(background, kind, dark, rim: rim);
+                    background.Background = SmoothGlass.IsAttached(background) ? null : _sideOriginals[i];
+                }
+            }
+
+            switch (style)
+            {
+                case Services.Settings.InputStyle.Capsule:
+                    _textGlass = true;
+                    SmoothGlass.Attach(TextGlass, kind, dark, rim: rim);
+                    break;
+
+                case Services.Settings.InputStyle.Bar:
+                    // Its outline on the band, without a pane of its own.
+                    _textGlass = true;
+                    SmoothGlass.Attach(TextGlass, kind, dark, fill: false, rim: rim);
+
+                    InputGlassBand.Height = double.NaN;
+                    InputGlassBand.Margin = new Thickness(0);
+                    InputGlassBand.VerticalAlignment = VerticalAlignment.Stretch;
+                    InputGlassBand.Visibility = Visibility.Visible;
+                    SmoothGlass.Attach(InputGlassBand, kind, dark, rim: false);
+                    break;
+
+                case Services.Settings.InputStyle.Fading:
+                    {
+                        // Solid behind the composer, fading - in strength, not only in alpha -
+                        // over the height the setting gives above it. Every number here can be
+                        // changed live in the glass tuner.
+                        var spec = Glass.Resolve(kind, dark);
+                        var tint = spec.Tint ?? Color.FromArgb(0x80, 0x16, 0x16, 0x16);
+                        var solid = Math.Max(1, Footer.ActualHeight + Footer.Margin.Bottom + Services.Settings.GlassTuning.Get(Services.Settings.GlassTuning.Input + ".SolidOffset"));
+                        var fade = Math.Max(0, AppSettings.Appearance.InputFadeHeight);
+                        var total = Math.Max(solid + fade, 1);
+                        var tintFrom = Math.Clamp(solid + Services.Settings.GlassTuning.Get(Services.Settings.GlassTuning.Input + ".TintOffset"), 0, total);
+
+                        _textGlass = true;
+                        SmoothGlass.Attach(TextGlass, kind, dark, fill: false, rim: rim);
+
+                        InputGlassBand.VerticalAlignment = VerticalAlignment.Bottom;
+                        InputGlassBand.Height = total;
+                        InputGlassBand.Margin = new Thickness(0, -fade, 0, 0);
+                        ProgressiveGlass.Attach(InputGlassBand, tint, (float)(Glass.ScaleBlur(spec.Blur) * AppSettings.Appearance.InputBlur / 100d), (float)(solid / total), (float)(tintFrom / total), fadesUp: true, Services.Settings.GlassTuning.GetShape(Services.Settings.GlassTuning.Input));
+                        InputGlassBand.Visibility = Visibility.Visible;
+                        break;
+                    }
+            }
+
+            UpdateTextGlassVisibility();
+
+            // A shadow under glass shows through it, and upstream's fade is what the glass styles
+            // replace.
+            _footerShadow.IsVisible = original && !_islandsDocked;
+            _footerShadow.Invalidate();
+
+            foreach (var shadow in _sideShadows)
+            {
+                shadow.IsVisible = original && !_islandsDocked;
+            }
+
+            if (!preview)
+            {
+                FooterScrim.Visibility = original ? Visibility.Visible : Visibility.Collapsed;
+            }
+
+            UpdateFooterUnderlay();
+        }
+
+        private void OnChatFooterVisibilityChanged(DependencyObject sender, DependencyProperty dp)
+        {
+            UpdateTextGlassVisibility();
+            UpdateFooterUnderlay();
+        }
+
+        private void UpdateTextGlassVisibility()
+        {
+            TextGlass.Visibility = _textGlass && ChatFooter.Visibility != Visibility.Visible
+                ? Visibility.Visible
+                : Visibility.Collapsed;
+        }
+
+        /// <summary>
+        /// The composer as a capsule of glass is as the capsule header is at the top: the messages
+        /// go on down under it rather than ending above it, so that its glass blurs and tints them
+        /// the moment they reach it. The list reaches down to the composer's bottom, keeps a
+        /// padding the composer's height so that the newest message still rests above it, and is
+        /// cut to the composer's outline below its top. The messages keep a radius clear of the
+        /// composer's sides, so they pass under its straight top only, never round its corners.
+        /// </summary>
+        private void UpdateFooterUnderlay()
+        {
+            var underlay = ViewModel != null
+                && !FromPreview
+                && !ViewModel.IsSavedMessagesTab
+                && AppSettings.Appearance.InputStyle == Services.Settings.InputStyle.Capsule
+                && Footer.Visibility == Visibility.Visible
+                && Footer.ActualHeight >= 1;
+
+            var adaptive = AppSettings.IsAdaptiveWideEnabled;
+
+            if (underlay)
+            {
+                var radius = Math.Max(0, ChatFooter.Visibility == Visibility.Visible ? ChatFooter.CornerRadius.TopLeft : TextRoot.CornerRadius.TopLeft);
+                var width = MessagesRoot.ActualWidth;
+
+                var slot = Math.Max(0, width - Footer.Margin.Left - Footer.Margin.Right);
+                var footerLeft = Footer.Margin.Left + (slot - Math.Min(slot, Footer.MaxWidth)) / 2;
+
+                // The bubbles keep 12 from the column's edge; the column is centred at 1024.
+                var column = adaptive ? Math.Max(0, (width - 1024) / 2) : 0;
+                var inset = column + 12 >= footerLeft + radius ? 0 : Math.Ceiling(footerLeft + radius - 12);
+
+                Messages.Margin = new Thickness(0, 0, 0, -Footer.ActualHeight);
+                Messages.Padding = new Thickness(inset, 0, inset, Footer.ActualHeight + Footer.Margin.Bottom);
+                FooterHitBlock.Visibility = Visibility.Visible;
+
+                // The sticky photos are drawn over the list and follow its column.
+                MessagesStickyPhoto.Padding = new Thickness(12 + inset, 0, 12 + inset, 0);
+            }
+            else if (_footerUnderlay)
+            {
+                Messages.Margin = new Thickness(0, 0, 0, 8);
+                Messages.Padding = new Thickness(0);
+                FooterHitBlock.Visibility = Visibility.Collapsed;
+                MessagesStickyPhoto.Padding = new Thickness(12, 0, 12, 0);
+            }
+
+            _footerUnderlay = underlay;
+            _footerScrollBarInset = underlay ? Footer.ActualHeight + Footer.Margin.Bottom : 0;
+            UpdateScrollBarPadding();
+            _capsuleClipDirty = true;
+        }
+
+        private void UpdateScrollBarPadding()
+        {
+            var animate = _messagesScrollBarPaddingBottom;
+            var scrollBar = _messagesScrollBarPadding;
+            Messages.ScrollingHost?.SetVerticalPadding(animate ? 0 : scrollBar, (animate ? scrollBar : 0) + _footerScrollBarInset);
+        }
+
+        // The fading glass is solid as far as the footer reaches, which it bakes in. The footer
+        // rather than the composer: a channel's footer is a button, and the composer, hidden,
+        // keeps the height it had in the last chat that showed it. Under the capsule the
+        // messages keep clear of the footer and are cut to its outline, wherever it now is.
+        private void Footer_SizeChanged(object sender, SizeChangedEventArgs e)
+        {
+            if (ViewModel == null)
+            {
+                return;
+            }
+
+            if (e.NewSize.Height != e.PreviousSize.Height && AppSettings.Appearance.InputStyle == Services.Settings.InputStyle.Fading)
+            {
+                UpdateInputStyle(ActualTheme != ElementTheme.Light);
+            }
+            else if (AppSettings.Appearance.InputStyle == Services.Settings.InputStyle.Capsule || _footerUnderlay)
+            {
+                UpdateFooterUnderlay();
+            }
+        }
+
+        #endregion
 
         // The panel of messages reaches up behind the header by its inset; the composer's own
         // animations move it from there.
@@ -8740,7 +9072,7 @@ namespace Telegram.Views
                 _messagesScrollBarPaddingBottom = animate;
                 _messagesPaddingSet.InsertScalar("TopPadding", scrollBar);
 
-                Messages.ScrollingHost.SetVerticalPadding(animate ? 0 : scrollBar, animate ? scrollBar : 0);
+                UpdateScrollBarPadding();
             }
 
             var changed = _messagesHeaderRootPadding != padding;
