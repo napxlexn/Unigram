@@ -131,9 +131,9 @@ Modify `Navigation/WindowContext.WinUI.cs` (`SupportsWindowMaterials => true`, `
 (`HandleCollector.Start()`, `E2eDriver.Start()`), `WindowContext.WinUI.ConsolidateAsync` (`ReleaseNative` з `Low`). Команду e2e `pane` прибрати.
 Окремий репозиторій `D:\GlassHub`: шлях `edits.json`/`pulse.json` → `Packages\38833FF26BA1D.UnigramWinUI_g9c9v27vpyspw\LocalState\GlassHub`.
 
-- [ ] `dotnet run -c Release --project Telegram.GlassHub.Tests` — усі вектори проходять (до і після).
-- [ ] E2E: `check ?`, `combo`, `slider`, snapshot/compare/restore налаштувань працюють у `--no-activate` без крадіжки фокусу.
-- [ ] GlassHub: значення для кожного монітора застосовуються, правки повертаються з «Для всіх моніторів»; без агента 10 с → наш вигляд.
+- [x] `dotnet run -c Release --project Telegram.GlassHub.Tests` — усі вектори проходять (до і після). 27/27; агент `cargo test` 138/138.
+- [x] E2E: `check ?`, `combo`, `slider`, snapshot/compare/restore налаштувань працюють у `--no-activate` без крадіжки фокусу. fab3a8e22: `state`, `glasshub`, `nav`, `controls`, `settings-snapshot`/`settings-diff` перевірено, фокус не змінювався.
+- [ ] GlassHub: значення для кожного монітора застосовуються, правки повертаються з «Для всіх моніторів»; без агента 10 с → наш вигляд. Значення з `resolved.json` WinUI-збірка вже бере (base 50, blur). Агент читає правки й пульс обох пакетів — коміт `b9dbb48` у `D:\GlassHub`, **ще не встановлено** (`install.ps1` перезапускає агента — на рішення користувача).
 - [ ] Resize: виміряти, чи рамка відстає від курсора; переносити відкладений layout (F5 з host-map.md) лише якщо так.
 - [ ] Коміти (Telegram і GlassHub окремо).
 

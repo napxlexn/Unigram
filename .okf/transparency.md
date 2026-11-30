@@ -39,6 +39,8 @@ UI: блок «Прозорість» у `Views/Settings/SettingsAppearancePage.
 
 ## E2E-тестування
 Режим `--no-activate` (`Host/IslandWindow.cs`) з драйвером `Host/E2eDriver.cs`: команди через `LocalState\e2e\cmd.txt` — `nav`, `chat`, `slider`, `combo`, `check`, `show`, `probe x y`, `state`, `night`, `accent/sbt/extend`. UI Automation не використовувати: вона дає застосунку право забрати передній план. Тестовий exe перевести на GUI-підсистему (`editbin /SUBSYSTEM:WINDOWS`), бо консольний відкриває вікно терміналу.
+
+WinUI-хост (з 2026-11-30): `--no-activate` — `Host/NoActivate.cs` (`WS_EX_NOACTIVATE` і сабклас `SetWindowSubclass`: `WM_MOUSEACTIVATE` → `MA_NOACTIVATE`, активацію, що прорвалась, повертає попередньому вікну). `WindowContext.Activate` у цьому режимі лише показує вікно (`SW_SHOWNOACTIVATE`). Драйвер стартує з `Program.WinUI.cs`, тека `AppPaths.LocalPath\e2e`. Знімок/порівняння/відновлення налаштувань ідуть через `SettingsStore.Local`, тож знімок з одного пакета відновлюється в інший. Запуск з аргументом (ярлик аргументів не передає): `D:\GlassHub\e2e\activate.ps1 -Aumid 38833FF26BA1D.UnigramWinUI_g9c9v27vpyspw!App -Arguments --no-activate` (`IApplicationActivationManager`). Перевірено: фокус не покидає попереднього вікна ні під час запуску, ні під час команд. Команду `pane` прибрано разом з панеллю.
 ## Стан
 2026-10-20: перевірено e2e на другому моніторі (Win32 Debug x64): усі 5 матеріалів, повзунки, вимикач шпалер, світла тема, збереження після перезапуску. Telegram.Modern (UWP) компілюється. Як зібрати: [[local-build]].
 
