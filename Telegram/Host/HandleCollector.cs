@@ -30,8 +30,20 @@ namespace Telegram.Host
         private const uint Threshold = 300;
         private static readonly TimeSpan Interval = TimeSpan.FromSeconds(30);
 
+        // The glass, the blur brushes and the glows are let go rather than closed while XAML may
+        // still draw with them, and what they hold lives in dwm.exe - visual trees, effect graphs,
+        // offscreen textures - and costs this process next to no handles, so the threshold above
+        // never sees it pile up. A full collection at least this often while the app is in use
+        // bounds that by time; an idle one allocates nothing and is left alone.
+        private static readonly long IdleCollect = (long)TimeSpan.FromMinutes(10).TotalMilliseconds;
+        private const long ActiveBytes = 32L * 1024 * 1024;
+
         private static Timer _timer;
         private static uint _baseline;
+
+        private static int _lastFull;
+        private static long _lastFullTick;
+        private static long _lastFullAllocated;
 
         public static void Start()
         {
@@ -41,11 +53,31 @@ namespace Telegram.Host
             }
 
             _baseline = Count();
+            _lastFull = GC.CollectionCount(GC.MaxGeneration);
+            _lastFullTick = Environment.TickCount64;
+            _lastFullAllocated = GC.GetTotalAllocatedBytes();
             _timer = new Timer(OnTick, null, Interval, Interval);
         }
 
         private static void OnTick(object state)
         {
+            var now = Environment.TickCount64;
+            var full = GC.CollectionCount(GC.MaxGeneration);
+            var allocated = GC.GetTotalAllocatedBytes();
+
+            if (full != _lastFull)
+            {
+                // The runtime collected on its own: the clock starts again from there.
+                _lastFull = full;
+                _lastFullTick = now;
+                _lastFullAllocated = allocated;
+            }
+            else if (now - _lastFullTick >= IdleCollect && allocated - _lastFullAllocated >= ActiveBytes)
+            {
+                Collect(Count());
+                return;
+            }
+
             var count = Count();
             if (count < _baseline + Threshold)
             {
@@ -54,6 +86,15 @@ namespace Telegram.Host
                 _baseline = Math.Min(_baseline, count);
                 return;
             }
+
+            Collect(count);
+        }
+
+        private static void Collect(uint count)
+        {
+            _lastFull = GC.CollectionCount(GC.MaxGeneration) + 1;
+            _lastFullTick = Environment.TickCount64;
+            _lastFullAllocated = GC.GetTotalAllocatedBytes();
 
             // Background and non-blocking: the UI thread keeps running while it happens, and
             // the finalizer thread releases the handles once the wrappers are found dead.
