@@ -94,12 +94,18 @@ namespace Telegram.Host
     }
 
     /// <summary>
-    /// A backdrop that draws nothing: the window's content is laid on a clear brush, so what DWM
-    /// puts behind the window - the blur-behind accent the Win32 host used - shows through as it
-    /// did there. Needs a system compositor, which needs a Windows.System dispatcher queue on the
-    /// thread; the UI thread has only the Windows App SDK one, so a second is made for it once.
+    /// The blur of what is behind the window and nothing over it - no noise, no luminosity layer,
+    /// no tint, unlike any WinUI material; the tint is the presenter's layer (WindowBackdrop). The
+    /// brush is the system compositor's host backdrop, the blur acrylic itself is built on.
+    ///
+    /// Not DWM's blur-behind accent, which the Win32 host used: on this host it never shows. With
+    /// a clear brush here and the accent set the window stayed black under its clear content, and
+    /// extending the frame into the client area did not change that either.
+    ///
+    /// Needs a system compositor, which needs a Windows.System dispatcher queue on the thread; the
+    /// UI thread has only the Windows App SDK one, so a second is made for it once.
     /// </summary>
-    internal sealed partial class ClearBackdrop : SystemBackdrop
+    internal sealed partial class BlurBackdrop : SystemBackdrop
     {
         [ThreadStatic]
         private static global::Windows.UI.Composition.Compositor _compositor;
@@ -114,7 +120,7 @@ namespace Telegram.Host
             var compositor = SystemCompositor();
             if (compositor != null)
             {
-                connectedTarget.SystemBackdrop = compositor.CreateColorBrush(global::Windows.UI.Color.FromArgb(0, 0, 0, 0));
+                connectedTarget.SystemBackdrop = compositor.CreateHostBackdropBrush();
             }
         }
 

@@ -1000,7 +1000,16 @@ namespace Telegram.Navigation
         /// </summary>
         partial void SetBackdropMaterial(WindowPresenter content)
         {
-            _backdrop ??= new WindowBackdrop(_window, _handle, content);
+            // Logged here because nothing up the stack does: a backdrop that failed to start left
+            // the window on WinUI's own black without a word, as AccessibilitySettings once did.
+            try
+            {
+                _backdrop ??= new WindowBackdrop(_window, _handle, content);
+            }
+            catch (Exception ex)
+            {
+                Logger.Error(ex);
+            }
         }
 
         /// <summary>

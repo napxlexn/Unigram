@@ -6,7 +6,6 @@
 //
 
 using System;
-using System.Collections.Generic;
 using Microsoft.UI.Composition.SystemBackdrops;
 using Telegram.Navigation;
 using Telegram.Services;
@@ -27,23 +26,16 @@ namespace Telegram.Host
     /// high contrast, else Mica's own tints (#F3F3F3, #202020), so the window keeps its colour and
     /// loses only its depth.
     ///
-    /// One per window. It holds the UISettings and AccessibilitySettings instances rather than
-    /// fetching them per call: their events stop firing if the object is collected.
+    /// One per window. It holds the UISettings and ThemeSettings instances rather than fetching
+    /// them per call: their events stop firing if the object is collected. High contrast comes
+    /// from the window's ThemeSettings, not AccessibilitySettings: subscribing to the latter's
+    /// HighContrastChanged needs a CoreWindow, and on this host it throws "Element not found" -
+    /// which took the whole backdrop down with it and left the window on WinUI's own black.
     /// </summary>
     internal sealed class WindowBackdrop
     {
         private static readonly Color LightTint = Color.FromArgb(255, 243, 243, 243);
         private static readonly Color DarkTint = Color.FromArgb(255, 32, 32, 32);
-
-        // The blur-behind tint, AABBGGRR: a near-black at ~11%, as on the Win32 host. The tint
-        // layer on the presenter carries the real colour; this only keeps bright windows behind
-        // from glaring.
-        private const uint BlurTintDark = 0x1C121212;
-        private const uint BlurTintLight = 0x1CF3F3F3;
-
-        // Every live backdrop by its HWND, so that the window's message hook can ask for the blur
-        // to be restarted after a drag or a DPI change.
-        private static readonly Dictionary<IntPtr, WindowBackdrop> _windows = new();
 
         private readonly Window _window;
         private readonly IntPtr _hwnd;
@@ -52,11 +44,10 @@ namespace Telegram.Host
         private readonly DispatcherQueue _queue;
 
         private readonly UISettings _settings = new();
-        private readonly AccessibilitySettings _accessibility = new();
+        private readonly Microsoft.UI.System.ThemeSettings _theme;
 
         private WindowMaterial _material = WindowMaterial.None;
         private bool _active;
-        private bool _blurDark;
 
         // One brush for the life of the window, recoloured rather than replaced: the opacity slider
         // moves it on every step.
@@ -68,15 +59,14 @@ namespace Telegram.Host
             _hwnd = hwnd;
             _presenter = presenter;
             _queue = presenter.DispatcherQueue;
+            _theme = Microsoft.UI.System.ThemeSettings.CreateForWindowId(window.AppWindow.Id);
 
             _settings.AdvancedEffectsEnabledChanged += OnAdvancedEffectsEnabledChanged;
-            _accessibility.HighContrastChanged += OnHighContrastChanged;
+            _theme.Changed += OnThemeSettingsChanged;
             _presenter.ActualThemeChanged += OnActualThemeChanged;
             AppearanceSettings.MaterialChanged += OnMaterialChanged;
             AppearanceSettings.BackgroundOpacityChanged += OnMaterialChanged;
             GlassHub.WindowChanged += OnMaterialChanged;
-
-            _windows[hwnd] = this;
 
             // GlassHub's values for the monitor this window is on (the first window is the main one,
             // which the app-wide values follow).
@@ -88,27 +78,13 @@ namespace Telegram.Host
         public void Release()
         {
             _settings.AdvancedEffectsEnabledChanged -= OnAdvancedEffectsEnabledChanged;
-            _accessibility.HighContrastChanged -= OnHighContrastChanged;
+            _theme.Changed -= OnThemeSettingsChanged;
             _presenter.ActualThemeChanged -= OnActualThemeChanged;
             AppearanceSettings.MaterialChanged -= OnMaterialChanged;
             AppearanceSettings.BackgroundOpacityChanged -= OnMaterialChanged;
             GlassHub.WindowChanged -= OnMaterialChanged;
 
-            _windows.Remove(_hwnd);
-
             GlassHub.Unregister(_hwnd);
-        }
-
-        /// <summary>
-        /// DWM sometimes drops the blur-behind accent when the window is dragged across monitors
-        /// or changes scale, leaving a flat tint. Turning it off and on again brings it back.
-        /// </summary>
-        public static void Refresh(IntPtr hwnd)
-        {
-            if (_windows.TryGetValue(hwnd, out var backdrop) && backdrop._active && backdrop._material == WindowMaterial.BlurBehind)
-            {
-                backdrop.ApplyBlur(true);
-            }
         }
 
         private void OnMaterialChanged(object sender, EventArgs args)
@@ -122,7 +98,7 @@ namespace Telegram.Host
             Post();
         }
 
-        private void OnHighContrastChanged(AccessibilitySettings sender, object args)
+        private void OnThemeSettingsChanged(Microsoft.UI.System.ThemeSettings sender, object args)
         {
             Post();
         }
@@ -143,8 +119,8 @@ namespace Telegram.Host
         private void Update()
         {
             // Before the backdrop, and whether or not it is on: this colours the frame DWM still
-            // draws and the blur's tint. Left alone it follows the system theme, so an app forced
-            // to dark against a light system would get a light frame.
+            // draws. Left alone it follows the system theme, so an app forced to dark against a
+            // light system would get a light frame.
             var dark = _presenter.ActualTheme == ElementTheme.Dark;
             Win32.SetDarkMode(_hwnd, dark);
 
@@ -153,17 +129,15 @@ namespace Telegram.Host
             var glass = GlassHub.For(_hwnd);
 
             var material = glass.Material ?? AppSettings.Appearance.WindowMaterial;
-            if (!IsSupported(material) || _accessibility.HighContrast || !_settings.AdvancedEffectsEnabled)
+            if (!IsSupported(material) || _theme.HighContrast || !_settings.AdvancedEffectsEnabled)
             {
                 material = WindowMaterial.None;
             }
 
-            // Blur-behind is also re-applied when the theme flips, since its tint follows it.
-            if (material != _material || (material == WindowMaterial.BlurBehind && dark != _blurDark))
+            if (material != _material)
             {
-                _active = Apply(material, dark) && material != WindowMaterial.None;
+                _active = Apply(material) && material != WindowMaterial.None;
                 _material = _active ? material : WindowMaterial.None;
-                _blurDark = dark;
             }
 
             var color = Fallback(glass, dark);
@@ -187,21 +161,13 @@ namespace Telegram.Host
         private static bool IsSupported(WindowMaterial material) => material switch
         {
             WindowMaterial.Mica or WindowMaterial.MicaAlt => MicaController.IsSupported(),
-            WindowMaterial.Acrylic => DesktopAcrylicController.IsSupported(),
-            // The accent policy is older than Mica and works on Windows 10 as well.
-            WindowMaterial.BlurBehind => true,
+            // The blur is what acrylic is made of, so it goes wherever acrylic does.
+            WindowMaterial.Acrylic or WindowMaterial.BlurBehind => DesktopAcrylicController.IsSupported(),
             _ => false
         };
 
-        private bool Apply(WindowMaterial material, bool dark)
+        private bool Apply(WindowMaterial material)
         {
-            // Off first, whatever comes next: the accent and a system backdrop draw on top of each
-            // other if both are left set.
-            if (material != WindowMaterial.BlurBehind)
-            {
-                ApplyBlur(false);
-            }
-
             switch (material)
             {
                 case WindowMaterial.Mica:
@@ -214,30 +180,13 @@ namespace Telegram.Host
                     _window.SystemBackdrop = new GlassBackdrop(clear: false);
                     return true;
                 case WindowMaterial.BlurBehind:
-                    // The content goes clear and DWM's accent blur shows through it, as on the
-                    // Win32 host: no noise and no luminosity layer, unlike any WinUI material.
-                    if (_window.SystemBackdrop is not ClearBackdrop)
-                    {
-                        _window.SystemBackdrop = new ClearBackdrop();
-                    }
-
-                    return ApplyBlur(true, dark);
+                    _window.SystemBackdrop = new BlurBackdrop();
+                    return true;
                 default:
                     _window.SystemBackdrop = null;
                     Win32.SetBackdrop(_hwnd, Win32.DWMSBT_NONE);
                     return true;
             }
-        }
-
-        private bool ApplyBlur(bool enabled, bool? dark = null)
-        {
-            if (!enabled)
-            {
-                return Win32.SetBlurBehind(_hwnd, false, 0);
-            }
-
-            var tint = (dark ?? _blurDark) ? BlurTintDark : BlurTintLight;
-            return Win32.SetBlurBehind(_hwnd, true, tint);
         }
 
         /// <summary>
@@ -247,7 +196,7 @@ namespace Telegram.Host
         /// </summary>
         private Color Fallback(WindowGlass glass, bool dark)
         {
-            if (_accessibility.HighContrast)
+            if (_theme.HighContrast)
             {
                 return _settings.GetColorValue(UIColorType.Background);
             }
