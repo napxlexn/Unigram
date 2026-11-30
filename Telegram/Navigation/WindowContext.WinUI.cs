@@ -318,6 +318,9 @@ namespace Telegram.Navigation
 
             _inputListener.Release();
 
+            _backdrop?.Release();
+            _backdrop = null;
+
             // Closing is subscribed above and cancels, so the handler has to be off before this or
             // the window would refuse to close and ask the root a second time.
             _window.Close();
@@ -989,13 +992,15 @@ namespace Telegram.Navigation
         /// </summary>
         public static bool SupportsWindowMaterials => true;
 
+        private WindowBackdrop _backdrop;
+
         /// <summary>
-        /// One property: the framework picks the backdrop it can actually draw and falls back on its
-        /// own when the machine cannot.
+        /// The material the user chose - none, acrylic or the blur of what is behind - with the tint
+        /// layer over it; see <see cref="WindowBackdrop"/>.
         /// </summary>
         partial void SetBackdropMaterial(WindowPresenter content)
         {
-            _window.SystemBackdrop ??= new MicaBackdrop();
+            _backdrop ??= new WindowBackdrop(_window, _handle, content);
         }
 
         /// <summary>
