@@ -16,6 +16,7 @@ using Telegram.Navigation;
 using Telegram.Services;
 using Telegram.Services.Settings;
 using Windows.Graphics;
+using Windows.System;
 #if WINUI3
 using CompositionAlphaMode = Microsoft.Graphics.DirectX.DirectXAlphaMode;
 using CompositionPixelFormat = Microsoft.Graphics.DirectX.DirectXPixelFormat;
@@ -149,7 +150,7 @@ namespace Telegram.Controls.Media
 
             // The outline every layer is cut to, drawn by Direct2D for edges as smooth as the rim's.
             private readonly CompositionGraphicsDevice _graphics;
-            private readonly Windows.System.DispatcherQueue _dispatcher;
+            private readonly DispatcherQueue _dispatcher;
             private readonly CompositionDrawingSurface _maskSurface;
             private readonly CompositionNineGridBrush _mask;
 
@@ -189,7 +190,7 @@ namespace Telegram.Controls.Media
 
                 _dark = dark;
                 _graphics = Direct2D.Current.Device;
-                _dispatcher = Windows.System.DispatcherQueue.GetForCurrentThread();
+                _dispatcher = DispatcherQueue.GetForCurrentThread();
 
                 _maskSurface = CreateCoverage();
                 _mask = CreateCoverageBrush(_maskSurface);
