@@ -102,9 +102,10 @@ try {
         return $common -and ([IO.Path]::GetFullPath($common) -eq [IO.Path]::GetFullPath($projectGitDir))
     }
 
-    # Root-relative paths, as git diff names them.
+    # Root-relative paths, as git diff names them. The fork keeps its knowledge bundle in .okf/
+    # in this repository, so Markdown there is committed like code.
     function Get-ForbiddenMarkdown([string]$dir, [string[]]$paths) {
-        $paths | Where-Object { $_ -match '\.md$' } | Where-Object {
+        $paths | Where-Object { $_ -match '\.md$' -and $_ -notmatch '^\.okf/' } | Where-Object {
             $_ -match '^notes/' -or -not (& git -C $dir ls-tree --name-only HEAD -- ":/$_" 2>$null)
         }
     }
@@ -230,7 +231,18 @@ try {
             }
 
             $hasPathspec = $verbPart -match '\s--(\s|$)' -or $verbPart -match '\s(-o|--only)(\s|$)'
-            if (-not $hasPathspec) {
+            $merging = [bool](& git -C $entry.Dir rev-parse -q --verify MERGE_HEAD 2>$null)
+
+            if ($merging -and -not $hasPathspec) {
+                # git refuses a partial commit while a merge is in progress, so a merge is only
+                # ever committed whole - the Markdown rule still applies to what it carries.
+                if (Test-ThisRepository $entry.Dir) {
+                    $changed = @(& git -C $entry.Dir diff --cached --name-only --diff-filter=d 2>$null)
+                    $forbidden = @(Get-ForbiddenMarkdown $entry.Dir $changed)
+                    if ($forbidden.Count -gt 0) { Deny-Markdown $forbidden }
+                }
+            }
+            elseif (-not $hasPathspec) {
                 Deny (@(
                     'Refusing a bare `git commit`: it commits the whole index, and this checkout is shared —'
                     'anything Fela or another session had staged goes in with it. That has already happened'
@@ -247,7 +259,7 @@ try {
             # `git commit -- <paths>` takes the working tree, ignoring the index. If a named
             # path is partly staged, that silently commits more than was staged.
             $tail = ($verbPart -split '\s--(\s|$)', 2)[-1]
-            $paths = $tail -split '\s+' | Where-Object { $_ -and $_ -notmatch '^-' } | ForEach-Object { Unquote $_ } | Where-Object { $_ }
+            $paths = if ($hasPathspec) { $tail -split '\s+' | Where-Object { $_ -and $_ -notmatch '^-' } | ForEach-Object { Unquote $_ } | Where-Object { $_ } } else { @() }
 
             # Deletions pass: taking a note out of the repository is the point.
             if (Test-ThisRepository $entry.Dir) {
