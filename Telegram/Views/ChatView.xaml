@@ -842,13 +842,14 @@
                 <chats:ChatConnectedBotHeader x:Name="ConnectedBot"
                                               Visibility="Collapsed"
                                               Canvas.ZIndex="1" />
+                <!-- Translate above the pinned message, where the fork has always had it. -->
+                <chats:ChatTranslateBar x:Name="TranslateHeader"
+                                        Visibility="Collapsed"
+                                        Canvas.ZIndex="1" />
                 <chats:ChatPinnedMessage x:Name="PinnedMessage"
                                          Click="Reply_Click"
                                          Visibility="Collapsed"
                                          Canvas.ZIndex="1" />
-                <chats:ChatTranslateBar x:Name="TranslateHeader"
-                                        Visibility="Collapsed"
-                                        Canvas.ZIndex="1" />
 
                 <chats:ChatAccountInfoHeader x:Name="AccountInfoHeader"
                                              Visibility="Collapsed"
