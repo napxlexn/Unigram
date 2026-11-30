@@ -87,8 +87,14 @@ namespace Telegram.Controls.Media
                 attachment.Untrack();
                 attachment.Release();
 
-                // Released rather than disposed: the compositor may still be drawing it.
                 ElementCompositionPreview.SetElementChildVisual(host, null);
+
+                // Closed here, off the tree, rather than whenever the collector gets to the wrappers:
+                // every Attach - a recycled bubble taking another message's state, a theme or style
+                // change - throws an attachment away, and its Direct2D surfaces each hold a slot on
+                // a shared atlas page, which stays a texture in this process and in dwm.exe until
+                // the last slot on it goes. Waiting for the finalizer kept thousands of them alive.
+                attachment.Close();
             }
         }
 
@@ -182,7 +188,7 @@ namespace Telegram.Controls.Media
                 _ease = compositor.CreateCubicBezierEasingFunction(new Vector2(0.37f, 0), new Vector2(0.63f, 1));
 
                 _dark = dark;
-                _graphics = Direct2D.Current.Device;
+                _graphics = Direct2D.GlassDevice;
                 _dispatcher = Windows.System.DispatcherQueue.GetForCurrentThread();
 
                 _maskSurface = CreateCoverage();
@@ -871,7 +877,7 @@ namespace Telegram.Controls.Media
             private void AnimateHover(bool over)
             {
                 // Every move passes here: only a change starts an animation.
-                if (_hovered == over)
+                if (_hovered == over || _closed)
                 {
                     return;
                 }
@@ -1015,6 +1021,42 @@ namespace Telegram.Controls.Media
                 });
             }
 
+            // Closed by Detach: queued callbacks that still arrive find nothing to draw into.
+            private bool _closed;
+
+            /// <summary>
+            /// Lets go of what holds textures - the Direct2D coverage surfaces and the visual
+            /// surfaces of the rim - once the attachment is off the tree for good. Only those: XAML
+            /// never sees them, while the root it was handed it may still touch in this frame's
+            /// render walk, and a closed visual there fails the process with RO_E_CLOSED. The rest
+            /// holds no texture and goes with the wrappers.
+            /// </summary>
+            public void Close()
+            {
+                if (_closed)
+                {
+                    return;
+                }
+
+                _closed = true;
+                Release();
+
+                _maskSurface?.Dispose();
+
+                if (_rimCoverage != null)
+                {
+                    foreach (var surface in _rimCoverage)
+                    {
+                        surface?.Dispose();
+                    }
+                }
+
+                _rimGlowSurface?.Dispose();
+                _rimSurface?.Dispose();
+
+                _host = null;
+            }
+
             private XamlRoot _root;
 
             private void OnXamlRootChanged(XamlRoot sender, XamlRootChangedEventArgs args)
@@ -1107,7 +1149,7 @@ namespace Telegram.Controls.Media
 
             public void Update(Border host)
             {
-                if (host == null)
+                if (host == null || _closed)
                 {
                     return;
                 }

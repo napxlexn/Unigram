@@ -275,6 +275,15 @@ namespace Telegram.Controls.Media
             {
                 _source.SizeChanged -= _handler;
                 root.Children.Remove(_glow);
+
+                // Ours alone and off the tree now, so closed at once: the live copy of the source
+                // and the blur over it are textures dwm.exe keeps rendering into until they are
+                // closed, and a reaction capsule drops and makes its glows on every scroll.
+                var brush = _glow.Brush;
+                _glow.Brush = null;
+                brush?.Dispose();
+                _glow.Dispose();
+                _surface.Dispose();
             }
         }
     }

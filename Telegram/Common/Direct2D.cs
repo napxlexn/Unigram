@@ -47,8 +47,46 @@ namespace Telegram.Common
 
         public static void Release()
         {
+            if (_glass != null)
+            {
+                _current?.ReleaseGraphicsDevice(_glass);
+                _glass = null;
+            }
+
             _current?.Dispose();
             _current = null;
+        }
+
+        [ThreadStatic]
+        private static CompositionGraphicsDevice _glass;
+
+        /// <summary>
+        /// The graphics device the glass draws its outlines and rims on (SmoothGlass), apart from
+        /// <see cref="Direct2DDevice.Device"/>. A surface takes a slot on a shared atlas page, and a
+        /// page goes only once every surface on it has: every bubble's and every reaction's glass
+        /// lives as long as its container, so on the view's device it pinned the pages of text,
+        /// patterns and masks long gone, and each pinned page is a shared texture that dwm.exe
+        /// holds handles for. Registered with the device, so it gets a new rendering device after
+        /// a loss like the rest; the view's own device when one cannot be made.
+        /// </summary>
+        public static CompositionGraphicsDevice GlassDevice
+        {
+            get
+            {
+                if (_glass == null)
+                {
+                    try
+                    {
+                        _glass = Current.CreateGraphicsDevice();
+                    }
+                    catch (Exception ex)
+                    {
+                        Logger.Error(ex);
+                    }
+                }
+
+                return _glass ?? Current.Device;
+            }
         }
 
         private static Direct2DDevice _shared;
