@@ -26,6 +26,14 @@ UI: блок «Прозорість» у `Views/Settings/SettingsAppearancePage.
 - **Blur-behind:** `SetWindowCompositionAttribute`, `ACCENT_ENABLE_BLURBEHIND`, `AccentFlags = 0`. З `flags = 2` Windows 11 малює тінт непрозорим, і розмиття не видно. Розмиття перезапускається після `WM_EXITSIZEMOVE` і `WM_DPICHANGED`.
 - **Шпалери:** `ChatBackgroundControl.UpdateOpacity`. При 0 % або вимкненому прапорці `Presenter` згортається (Collapsed): з `Opacity = 0` composition-візуали шпалер лишалися видимими.
 
+## WinUI-хост (з 2026-11-30, upstream 13.3)
+Та сама модель: тінт-шар на `WindowPresenter.Background`, прозорі поверхні, DWM-кути й рамка (`Host/WindowBackdrop.cs`). Матеріали — `Window.SystemBackdrop`:
+- «Розмиття» — `BlurBackdrop` (`Host/GlassBackdrop.cs`): `HostBackdropBrush` системного (`Windows.UI.Composition`) компонувальника, той самий шар, з якого зроблено акрил, але без шуму, яскравості й тону. Для системного компонувальника потрібна `Windows.System`-черга на UI-потоці (`CreateDispatcherQueueController`, один раз на потік). Розмиття не зникає, коли вікно неактивне.
+- DWM-accent blur-behind, як на Win32-хості, у WinUI-вікні **не з'являється**: під прозорим вмістом вікно лишалося чорним, і розширення рамки (`DwmExtendFrameIntoClientArea -1`) цього не змінило. Accent і його перезапуск після перетягування прибрано.
+- «Акрил» — `GlassBackdrop` (`DesktopAcrylicController` з власною `SystemBackdropConfiguration { IsInputActive = true }`), щоб не ставав суцільним без фокуса. Mica/Mica Alt — `MicaBackdrop`. «Немає» — `SystemBackdrop = null` і непрозорий тінт.
+- Високий контраст береться з `Microsoft.UI.System.ThemeSettings.CreateForWindowId`. Підписка на `AccessibilitySettings.HighContrastChanged` потребує CoreWindow і тут кидає `Element not found` (0x80070490). Ця помилка валила конструктор `WindowBackdrop`, і вікно лишалося на чорному фоні WinUI без матеріалу й тону. Тепер збій запуску фону пишеться в `app_log.txt` (`WindowContext.SetBackdropMaterial`).
+- Свіжий пакет `UnigramWinUI` має типові налаштування: `WallpaperOpacity` 100, тому чат там непрозорий, доки налаштування не перенесені (план, Task 10).
+
 ## UWP-хост
 Лише `BackdropMaterial` (Mica або нічого), а альфа множиться на поверхнях.
 

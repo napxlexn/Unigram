@@ -118,10 +118,10 @@ Win32-хост не відновлюємо: його функції перено
 Modify `Navigation/WindowContext.WinUI.cs` (`SupportsWindowMaterials => true`, `SetBackdropMaterial`, Dispose у `ConsolidateAsync`), `Host/Interop.cs` (атрибути 33/34).
 **Produces:** `WindowBackdrop.Register(WindowContext)`/`Update(WindowGlass?)` — їх споживає GlassHub (Task 5).
 
-- [ ] Spike (≤1 дня): прозорий `SystemBackdrop` + наш `Win32.SetBlurBehind` на `AppWindow.Id`. Якщо розмиття видно і є стабільним — варіант D (піксель у піксель зі старим) + сабклас `WM_DPICHANGED`/`WM_EXITSIZEMOVE` → `Refresh`.
-- [ ] Інакше варіант B: `GlassBackdrop` на `DesktopAcrylicController` з власною `SystemBackdropConfiguration { IsInputActive = true }`; «Розмиття» = `TintOpacity 0`, `LuminosityOpacity 0`; «Акрил» — типові; «Немає» = `SystemBackdrop null` + непрозорий тінт.
-- [ ] Перевірка: «Акрил»/«Розмиття»/«Немає» перемикаються наживо; **неактивне вікно лишається прозорим**; перетягування між моніторами 100 %↔150 % не губить розмиття; High Contrast → «Немає».
-- [ ] Коміт; `.okf/transparency.md` (розділ WinUI).
+- [x] Spike (≤1 дня): прозорий `SystemBackdrop` + наш `Win32.SetBlurBehind` на `AppWindow.Id`. Якщо розмиття видно і є стабільним — варіант D (піксель у піксель зі старим) + сабклас `WM_DPICHANGED`/`WM_EXITSIZEMOVE` → `Refresh`. **Результат: accent у WinUI-вікні не видно (чорне); сабклас не потрібен.**
+- [x] Інакше варіант B: `GlassBackdrop` на `DesktopAcrylicController` з власною `SystemBackdropConfiguration { IsInputActive = true }`; «Розмиття» = `TintOpacity 0`, `LuminosityOpacity 0`; «Акрил» — типові; «Немає» = `SystemBackdrop null` + непрозорий тінт. **Зроблено точніше: «Розмиття» = `BlurBackdrop` з `HostBackdropBrush` (без шуму й яскравості); «Акрил» = `GlassBackdrop`. Плюс виправлено падіння конструктора на `AccessibilitySettings.HighContrastChanged` → `ThemeSettings` (17a927361).**
+- [ ] Перевірка: «Акрил»/«Розмиття»/«Немає» перемикаються наживо; **неактивне вікно лишається прозорим** (✓ розмиття, знімок 2026-11-30); перетягування між моніторами 100 %↔150 % не губить розмиття; High Contrast → «Немає».
+- [x] Коміт; `.okf/transparency.md` (розділ WinUI). cd48cad32, 17a927361.
 
 ### Task 5: Сервіси хоста: GlassHub, E2E, HandleCollector, ReleaseNative
 

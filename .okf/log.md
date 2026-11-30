@@ -1,6 +1,7 @@
 # Directory Update Log
 
 ## 2026-11-30
+* **update**: WinUI port, step 2: window materials on the WinUI host (cd48cad32, 17a927361). WindowBackdrop's constructor died on AccessibilitySettings.HighContrastChanged (needs a CoreWindow, 0x80070490) and left the window on WinUI's black: high contrast now from ThemeSettings, failures logged. DWM blur-behind accent never shows in a WinUI window, so 'Blur' is BlurBackdrop (system compositor HostBackdropBrush), stays blurred when inactive; accent, its restart and SetBlurBehind removed. Win32 daily build got the leak hotfix (deploy-hotfix.ps1; resources.pri swapped by rename, it was mapped by the shell).
 * **update**: WinUI port, step 1: local-build merged into upstream 13.3 (2dc8d1170) on port/winui; Win32 host dropped (upstream f717e396a), tgcalls/webrtc reverts and unigram-request-id.patch retired; glass icons moved to U+F7BE-F7E0 and Telegram.ttf rebuilt; WinUI build fixes (plain XAML type names, DirectX aliases, SupportsWindowMaterials, DispatcherQueue alias in SmoothGlass); handle leak fixed (Direct2D.GlassDevice, SmoothGlass/ContentGlow close their textures on Detach, HandleCollector full GC every 10 min of use, started from Program.WinUI.cs); side pane glass setting dropped; upstream git guard lets merges and .okf Markdown through. Plan: .okf/plans/2026-11-30-winui-port/plan.md
 
 ## 2026-11-17
