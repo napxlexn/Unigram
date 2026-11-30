@@ -1,5 +1,8 @@
 # Directory Update Log
 
+## 2026-11-30
+* **update**: Handle leak hotfix (Telegram.exe and dwm.exe each ~30k handles after 7 days, dwm 1.6 GB): commit gate counts by sequence number and probes with an empty commit after a timeout, so animations no longer freeze for good after sleep (port of upstream 0887c9db7); text on its own graphics device (port of upstream fcf2aafac); SmoothGlass draws on Direct2D.GlassDevice and closes its surfaces on Detach, ContentGlow closes its copy and sprite; HandleCollector runs a full GC every 10 min while the app is in use. Built Release x64 in the D:\Unigram-win32 worktree; deploy-hotfix.ps1 copies it over the registered layout
+
 ## 2026-11-17
 * **update**: GlassHub bridge: GlassHub's values are an in-memory layer over the appearance settings, never written to LocalSettings (C-040); HubPresence - own look back when resolved.json is gone 10 s or the agent is stopped 90 s / uninstalled (C-041); HubSync/HubPresence moved to Host/GlassHubSync.cs and run against the vectors shared with DiscordGlass by Telegram.GlassHub.Tests (C-053); resolved.json read with FileShare.ReadWrite|Delete (C-007); per-window values for every window's monitor (C-024)
 
