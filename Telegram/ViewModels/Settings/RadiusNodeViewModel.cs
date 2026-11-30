@@ -8,6 +8,7 @@
 using System.Collections.Generic;
 using Telegram.Navigation;
 using Telegram.Services;
+using Windows.UI.Xaml;
 
 namespace Telegram.ViewModels.Settings
 {
@@ -71,7 +72,7 @@ namespace Telegram.ViewModels.Settings
         public string ExpandGlyph => _isExpanded ? "" : "";
 
         // The rows are settings cards, as round as those are.
-        public Windows.UI.Xaml.CornerRadius Corner => new(AppSettings.Appearance.GetRadius(Services.Settings.RadiusTree.SettingsItems));
+        public CornerRadius Corner => new(AppSettings.Appearance.GetRadius(Services.Settings.RadiusTree.SettingsItems));
 
         public void Refresh()
         {

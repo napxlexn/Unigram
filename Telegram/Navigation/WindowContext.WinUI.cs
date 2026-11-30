@@ -984,6 +984,12 @@ namespace Telegram.Navigation
         #endregion
 
         /// <summary>
+        /// The window's backdrop can be chosen here, as it could on the Win32 host: page surfaces
+        /// turn clear over it and the appearance page offers the materials.
+        /// </summary>
+        public static bool SupportsWindowMaterials => true;
+
+        /// <summary>
         /// One property: the framework picks the backdrop it can actually draw and falls back on its
         /// own when the machine cannot.
         /// </summary>

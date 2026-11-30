@@ -46,58 +46,7 @@ namespace Telegram.Views.Host
             Navigation.Child = _navigationService.Frame;
 
             VisualUtilities.DropShadow(ThemeShadow);
-
-            Loaded += (s, args) =>
-            {
-                UpdatePaneMaterial();
-                AppearanceSettings.PaneMaterialChanged += OnPaneMaterialChanged;
-            };
-
-            Unloaded += (s, args) => AppearanceSettings.PaneMaterialChanged -= OnPaneMaterialChanged;
-            ActualThemeChanged += (s, args) => UpdatePaneMaterial();
         }
-
-        #region Pane material
-
-        // The pane brush from markup, which is what Original goes back to.
-        private Brush _originalPaneBackground;
-
-        private void OnPaneMaterialChanged(object sender, EventArgs args)
-        {
-            this.BeginOnUIThread(UpdatePaneMaterial);
-        }
-
-        /// <summary>
-        /// The glass options blur what of the window lies under the open pane - the chat list,
-        /// mostly - and differ only in how dense their tint is. WinUI's AcrylicBrush cannot do the
-        /// same here: it does not render in an island.
-        /// </summary>
-        private void UpdatePaneMaterial()
-        {
-            _originalPaneBackground ??= Navigation.PaneBackground;
-
-            var spec = Glass.Resolve(AppSettings.Appearance.PaneGlass, ActualTheme != ElementTheme.Light);
-            if (spec.IsOriginal || spec.Tint is not Windows.UI.Color tint)
-            {
-                Navigation.PaneBackground = _originalPaneBackground;
-                return;
-            }
-
-            // The pane lies over the chat list it is read against, so even the clearest glass
-            // keeps some body. A pane has no rim and no inner light; the blur and tint are what
-            // it takes of the kind.
-            tint.A = Math.Max(tint.A, (byte)0x70);
-
-            var fallback = tint;
-            fallback.A = 0xFF;
-
-            var blur = Glass.ScaleBlur(spec.Blur);
-            Navigation.PaneBackground = blur > 0
-                ? new SolidGaussianBrush { TintColor = tint, FallbackColor = fallback, BlurAmount = blur, Saturation = spec.Saturation }
-                : new SolidColorBrush(tint);
-        }
-
-        #endregion
 
         public INavigationService NavigationService
         {

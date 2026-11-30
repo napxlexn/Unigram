@@ -10,6 +10,7 @@ using Telegram.Services;
 using Telegram.Services.Settings;
 using Telegram.Views.Popups;
 using Windows.UI;
+using Windows.UI.Xaml;
 
 namespace Telegram.Common
 {
@@ -199,32 +200,32 @@ namespace Telegram.Common
         /// setting says to keep the theme's. Judged by the tint alone: what is behind the glass
         /// changes all the time, the tint is what the glass adds to it.
         /// </summary>
-        public static Windows.UI.Xaml.ElementTheme ContentTheme(GlassKind kind, bool dark)
+        public static ElementTheme ContentTheme(GlassKind kind, bool dark)
         {
             if (AppSettings.Appearance.GlassText == GlassTextMode.Theme)
             {
-                return Windows.UI.Xaml.ElementTheme.Default;
+                return ElementTheme.Default;
             }
 
             var spec = Resolve(kind, dark);
             if (spec.IsOriginal || spec.Tint is not Color tint || tint.A < 0x40)
             {
-                return Windows.UI.Xaml.ElementTheme.Default;
+                return ElementTheme.Default;
             }
 
             var luminance = (0.2126 * tint.R + 0.7152 * tint.G + 0.0722 * tint.B) / 255;
 
             if (!dark && luminance < 0.3 && tint.A >= 0x80)
             {
-                return Windows.UI.Xaml.ElementTheme.Dark;
+                return ElementTheme.Dark;
             }
 
             if (dark && luminance > 0.7 && tint.A >= 0x40)
             {
-                return Windows.UI.Xaml.ElementTheme.Light;
+                return ElementTheme.Light;
             }
 
-            return Windows.UI.Xaml.ElementTheme.Default;
+            return ElementTheme.Default;
         }
 
         private static readonly Color Green = Color.FromArgb(0xFF, 0x4C, 0xFF, 0x7A);

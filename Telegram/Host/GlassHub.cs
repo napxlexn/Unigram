@@ -179,7 +179,7 @@ namespace Telegram.Host
                 {
                     try
                     {
-                        _stateDir = Path.Combine(ApplicationData.Current.LocalFolder.Path, "GlassHub");
+                        _stateDir = Path.Combine(AppPaths.LocalPath, "GlassHub");
                     }
                     catch
                     {
@@ -817,7 +817,7 @@ namespace Telegram.Host
             Write("pulse.json", writer =>
             {
                 writer.WriteString("adapter", "Unigram Glass");
-                var v = Windows.ApplicationModel.Package.Current.Id.Version;
+                var v = AppIdentity.Version;
                 writer.WriteString("version", $"{v.Major}.{v.Minor}.{v.Build}.{v.Revision}");
                 if (monitor != null)
                 {

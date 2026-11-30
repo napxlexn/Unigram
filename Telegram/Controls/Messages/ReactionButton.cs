@@ -15,8 +15,10 @@ using Telegram.Controls.Media;
 using Telegram.Controls.Views;
 using Telegram.Converters;
 using Telegram.Native.Controls;
+using Telegram.Navigation;
 using Telegram.Navigation.Services;
 using Telegram.Services;
+using Telegram.Services.Settings;
 using Telegram.Streams;
 using Telegram.Td.Api;
 using Telegram.ViewModels;
@@ -54,6 +56,7 @@ namespace Telegram.Controls.Messages
         #region Glow
 
         private Border GlowHost;
+        private CustomEmojiIcon GlowIcon;
         private Border RimHost;
 
         private void OnGlowLoaded(object sender, RoutedEventArgs e)
@@ -86,7 +89,7 @@ namespace Telegram.Controls.Messages
         {
             CornerRadius = new CornerRadius(AppSettings.Appearance.GetRadius(RadiusTree.Reactions));
 
-            if (GlowHost == null || Icon == null || Count == null)
+            if (GlowHost == null || GlowIcon == null || Count == null)
             {
                 return;
             }
@@ -142,7 +145,7 @@ namespace Telegram.Controls.Messages
 
         private IEnumerable<(FrameworkElement Element, float Strength)> GetGlowSources()
         {
-            yield return (Icon, 1);
+            yield return (GlowIcon, 1);
             yield return (Count, 1);
         }
 
@@ -309,6 +312,7 @@ namespace Telegram.Controls.Messages
         protected override void OnTemplateApplied()
         {
             GlowHost = GetTemplateChild(nameof(GlowHost)) as Border;
+            GlowIcon = GetTemplateChild("Icon") as CustomEmojiIcon;
             RimHost = GetTemplateChild(nameof(RimHost)) as Border;
             _rimVersion = -1;
 

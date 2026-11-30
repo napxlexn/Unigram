@@ -16,7 +16,13 @@ using Telegram.Navigation;
 using Telegram.Services;
 using Telegram.Services.Settings;
 using Windows.Graphics;
-using Windows.Graphics.DirectX;
+#if WINUI3
+using CompositionAlphaMode = Microsoft.Graphics.DirectX.DirectXAlphaMode;
+using CompositionPixelFormat = Microsoft.Graphics.DirectX.DirectXPixelFormat;
+#else
+using CompositionAlphaMode = Windows.Graphics.DirectX.DirectXAlphaMode;
+using CompositionPixelFormat = Windows.Graphics.DirectX.DirectXPixelFormat;
+#endif
 using Windows.UI;
 using Windows.UI.Composition;
 using Windows.UI.Xaml;
@@ -906,7 +912,7 @@ namespace Telegram.Controls.Media
 
             private CompositionDrawingSurface CreateCoverage()
             {
-                return _graphics.CreateDrawingSurface2(new SizeInt32 { Width = 1, Height = 1 }, DirectXPixelFormat.B8G8R8A8UIntNormalized, DirectXAlphaMode.Premultiplied);
+                return _graphics.CreateDrawingSurface2(new SizeInt32 { Width = 1, Height = 1 }, CompositionPixelFormat.B8G8R8A8UIntNormalized, CompositionAlphaMode.Premultiplied);
             }
 
             // Device pixels one to one: the surface is drawn at the window's scale and shown

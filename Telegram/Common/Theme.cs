@@ -20,6 +20,7 @@ using Windows.UI.Xaml.Media;
 using AcrylicBrush = Microsoft.UI.Xaml.Media.AcrylicBrush;
 #else
 using AcrylicBrush = Windows.UI.Xaml.Media.AcrylicBrush;
+using Windows.UI.Xaml.Controls;
 #endif
 
 namespace Telegram.Common
@@ -232,7 +233,7 @@ namespace Telegram.Common
 
         public static void SetIsSurface(DependencyObject element, bool value) => element.SetValue(IsSurfaceProperty, value);
 
-        private static readonly System.Runtime.CompilerServices.ConditionalWeakTable<Windows.UI.Xaml.Controls.Border, SurfaceState> _surfaceStates = new();
+        private static readonly System.Runtime.CompilerServices.ConditionalWeakTable<Border, SurfaceState> _surfaceStates = new();
 
         /// <summary>
         /// One per surface: the brush it was given in markup, so that it can be put back, and
@@ -242,13 +243,13 @@ namespace Telegram.Common
         /// </summary>
         private sealed class SurfaceState
         {
-            private readonly WeakReference<Windows.UI.Xaml.Controls.Border> _border;
+            private readonly WeakReference<Border> _border;
             private readonly Brush _original;
             private bool _subscribed;
 
-            public SurfaceState(Windows.UI.Xaml.Controls.Border border)
+            public SurfaceState(Border border)
             {
-                _border = new WeakReference<Windows.UI.Xaml.Controls.Border>(border);
+                _border = new WeakReference<Border>(border);
                 _original = border.Background;
             }
 
@@ -295,7 +296,7 @@ namespace Telegram.Common
 
         private static void OnIsSurfaceChanged(DependencyObject d, DependencyPropertyChangedEventArgs e)
         {
-            if (d is not Windows.UI.Xaml.Controls.Border border || e.NewValue is not true || _surfaceStates.TryGetValue(border, out _))
+            if (d is not Border border || e.NewValue is not true || _surfaceStates.TryGetValue(border, out _))
             {
                 return;
             }

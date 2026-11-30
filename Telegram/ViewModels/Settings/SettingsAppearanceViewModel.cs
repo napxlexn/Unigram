@@ -23,6 +23,7 @@ using Telegram.Views.Popups;
 using Telegram.Views.Settings;
 using Windows.Storage;
 using Windows.UI.Xaml.Navigation;
+using Windows.UI.Xaml.Media;
 
 namespace Telegram.ViewModels.Settings
 {
@@ -1051,7 +1052,7 @@ namespace Telegram.ViewModels.Settings
 
         public bool IsRimCustom => EditedRim.ColorMode == RimColorMode.Custom;
 
-        public Windows.UI.Xaml.Media.SolidColorBrush RimCustomBrush => new(EditedRim.CustomColor);
+        public SolidColorBrush RimCustomBrush => new(EditedRim.CustomColor);
 
         public List<SettingsOptionItem<RimLight>> RimLightOptions { get; } = Glass.RimLightOptions;
 
@@ -1300,11 +1301,11 @@ namespace Telegram.ViewModels.Settings
             }
         }
 
-        public Windows.UI.Xaml.Media.SolidColorBrush CustomIncomingBrush => new(AppSettings.Appearance.CustomIncomingColor);
-        public Windows.UI.Xaml.Media.SolidColorBrush CustomOutgoingBrush => new(AppSettings.Appearance.CustomOutgoingColor);
-        public Windows.UI.Xaml.Media.SolidColorBrush CustomIncomingTextBrush => new(AppSettings.Appearance.CustomIncomingTextColor);
-        public Windows.UI.Xaml.Media.SolidColorBrush CustomOutgoingTextBrush => new(AppSettings.Appearance.CustomOutgoingTextColor);
-        public Windows.UI.Xaml.Media.SolidColorBrush CustomReactionBrush => new(AppSettings.Appearance.CustomReactionColor);
+        public SolidColorBrush CustomIncomingBrush => new(AppSettings.Appearance.CustomIncomingColor);
+        public SolidColorBrush CustomOutgoingBrush => new(AppSettings.Appearance.CustomOutgoingColor);
+        public SolidColorBrush CustomIncomingTextBrush => new(AppSettings.Appearance.CustomIncomingTextColor);
+        public SolidColorBrush CustomOutgoingTextBrush => new(AppSettings.Appearance.CustomOutgoingTextColor);
+        public SolidColorBrush CustomReactionBrush => new(AppSettings.Appearance.CustomReactionColor);
 
         /// <summary>
         /// Sets one of the own message colours by the name of its setting. A colour picker
