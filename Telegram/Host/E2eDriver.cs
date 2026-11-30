@@ -14,7 +14,6 @@ using Telegram.Common;
 using Telegram.Navigation;
 using Telegram.Services;
 using Telegram.Views.Settings;
-using Windows.Storage;
 using Windows.UI.Xaml;
 using Windows.UI.Xaml.Automation;
 using Windows.UI.Xaml.Controls;
@@ -41,7 +40,7 @@ namespace Telegram.Host
 
         public static void Start()
         {
-            if (!IslandWindow.NoActivate)
+            if (!NoActivate.IsEnabled)
             {
                 return;
             }
@@ -50,7 +49,7 @@ namespace Telegram.Host
 
             new Thread(Watchdog) { IsBackground = true, Name = "e2e-watchdog" }.Start();
 
-            _folder = Path.Combine(ApplicationData.Current.LocalFolder.Path, "e2e");
+            _folder = Path.Combine(AppPaths.LocalPath, "e2e");
             Directory.CreateDirectory(_folder);
             File.WriteAllText(Path.Combine(_folder, "cmd.txt"), string.Empty);
             File.WriteAllText(Path.Combine(_folder, "out.txt"), string.Empty);
@@ -421,7 +420,7 @@ namespace Telegram.Host
                         // way to find which layer keeps an area from being see-through. The point
                         // is in physical pixels of the window, as a screenshot measures it.
                         var scale = window.Content.XamlRoot.RasterizationScale;
-                        var point = new Windows.Foundation.Point(double.Parse(parts[1]) / scale, double.Parse(parts[2]) / scale);
+                        var point = new Windows.Foundation.Point((float)(double.Parse(parts[1]) / scale), (float)(double.Parse(parts[2]) / scale));
                         var layers = new List<string>();
 
                         foreach (var element in VisualTreeHelper.FindElementsInHostCoordinates(point, window.Content, true))
@@ -432,7 +431,7 @@ namespace Telegram.Host
                                 Border border => border.Background,
                                 Control control => control.Background,
                                 ContentPresenter presenter => presenter.Background,
-                                Windows.UI.Xaml.Shapes.Shape shape => shape.Fill,
+                                Shape shape => shape.Fill,
                                 _ => null
                             };
 
@@ -460,12 +459,7 @@ namespace Telegram.Host
                 case "sbt":
                 case "extend":
                     {
-                        var hwnd = IntPtr.Zero;
-                        foreach (var island in IslandWindow.All)
-                        {
-                            hwnd = island.Handle;
-                            break;
-                        }
+                        var hwnd = (IntPtr)window.Handle;
 
                         if (parts[0] == "sbt")
                         {
@@ -484,27 +478,6 @@ namespace Telegram.Host
                         var tint = args.Length > 0 ? Convert.ToUInt32(args[0], 16) : 0u;
                         var flags = args.Length > 1 ? int.Parse(args[1]) : 2;
                         return "ok=" + SetAccent(hwnd, int.Parse(parts[1]), tint, flags);
-                    }
-
-                case "pane":
-                    {
-                        var rootWindow = window.Content as Views.Host.RootWindow;
-                        if (rootWindow == null)
-                        {
-                            Walk(root, element =>
-                            {
-                                rootWindow = element as Views.Host.RootWindow;
-                                return rootWindow != null;
-                            });
-                        }
-
-                        if (rootWindow == null)
-                        {
-                            return "error: no root window";
-                        }
-
-                        rootWindow.IsPaneOpen = parts[1] == "1";
-                        return "ok " + rootWindow.IsPaneOpen;
                     }
 
                 case "import-original":
@@ -588,7 +561,7 @@ namespace Telegram.Host
                 case "tuner":
                     // On the second monitor, left of the app: a test never puts a window on the
                     // primary one, where the game is.
-                    Services.Settings.ApplicationDataSettingsStore.Local.GetContainer("WindowLayout").SetValue("GlassTuner", parts.Length > 1 ? parts[1] : "3460,60,640,1300");
+                    Services.Settings.SettingsStore.Local.GetContainer("WindowLayout").SetValue("GlassTuner", parts.Length > 1 ? parts[1] : "3460,60,640,1300");
                     Telegram.Controls.GlassTuner.Open();
                     return "ok";
 

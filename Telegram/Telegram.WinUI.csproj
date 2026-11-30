@@ -123,10 +123,6 @@
 
     <!-- The UWP entry point. This one has its own, Program.WinUI.cs. -->
     <Compile Remove="Program.cs" />
-
-    <!-- The fork's e2e driver drove the removed Win32 host; it returns ported to this one. -->
-    <Compile Remove="Host\E2eDriver.cs" />
-    <Compile Remove="Host\E2eDriver.Settings.cs" />
   </ItemGroup>
 
   <!--

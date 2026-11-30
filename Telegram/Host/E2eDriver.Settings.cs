@@ -11,8 +11,8 @@ using System.Globalization;
 using System.IO;
 using System.Text;
 using System.Text.Json;
+using Telegram.Services.Settings;
 using Windows.Foundation;
-using Windows.Storage;
 using Windows.UI.Xaml;
 using Windows.UI.Xaml.Automation;
 using Windows.UI.Xaml.Controls;
@@ -23,9 +23,11 @@ namespace Telegram.Host
     /// <summary>
     /// The settings as a test found them, and put back as they were after it: a test changes
     /// them through the controls of the appearance page, and the user's own must survive it.
-    /// The whole of LocalSettings is written to <c>e2e\&lt;name&gt;.json</c>, every container
-    /// and every value with its type; restoring sets each value back and removes what the test
-    /// added. The appearance settings are cached once read, so the app is started again after.
+    /// The whole of <see cref="SettingsStore.Local"/> is written to <c>e2e\&lt;name&gt;.json</c>,
+    /// every container and every value with its type; restoring sets each value back and removes
+    /// what the test added. The appearance settings are cached once read, so the app is started
+    /// again after. A snapshot taken in one build restores into another: that is how the settings
+    /// move from the Win32 package to the WinUI one.
     /// </summary>
     internal static partial class E2eDriver
     {
@@ -38,20 +40,20 @@ namespace Telegram.Host
             using (var writer = new Utf8JsonWriter(stream, new JsonWriterOptions { Indented = true }))
             {
                 writer.WriteStartObject();
-                WriteContainer(writer, ApplicationData.Current.LocalSettings, ref count);
+                WriteContainer(writer, SettingsStore.Local, ref count);
                 writer.WriteEndObject();
             }
 
             return $"ok {count} values -> {path}";
         }
 
-        private static void WriteContainer(Utf8JsonWriter writer, ApplicationDataContainer container, ref int count)
+        private static void WriteContainer(Utf8JsonWriter writer, ISettingsStore container, ref int count)
         {
             writer.WriteStartObject("values");
 
-            foreach (var pair in container.Values)
+            foreach (var key in new List<string>(container.Keys))
             {
-                if (WriteValue(writer, pair.Key, pair.Value))
+                if (container.TryGetValue(key, out var value) && WriteValue(writer, key, value))
                 {
                     count++;
                 }
@@ -60,11 +62,14 @@ namespace Telegram.Host
             writer.WriteEndObject();
             writer.WriteStartObject("containers");
 
-            foreach (var child in container.Containers)
+            foreach (var name in new List<string>(container.ContainerNames))
             {
-                writer.WriteStartObject(child.Key);
-                WriteContainer(writer, child.Value, ref count);
-                writer.WriteEndObject();
+                if (container.TryGetContainer(name, out var child))
+                {
+                    writer.WriteStartObject(name);
+                    WriteContainer(writer, child, ref count);
+                    writer.WriteEndObject();
+                }
             }
 
             writer.WriteEndObject();
@@ -96,7 +101,8 @@ namespace Telegram.Host
                 case Size z: type = "size"; text = FormattableString.Invariant($"{z.Width:R},{z.Height:R}"); break;
                 case Rect r: type = "rect"; text = FormattableString.Invariant($"{r.X:R},{r.Y:R},{r.Width:R},{r.Height:R}"); break;
                 case byte[] bytes: type = "bytes"; text = Convert.ToBase64String(bytes); break;
-                case ApplicationDataCompositeValue composite:
+                // Either store's composite: both are maps of the same scalar types.
+                case IDictionary<string, object> composite:
                     writer.WriteStartObject(key);
                     writer.WriteString("t", "composite");
                     writer.WriteStartObject("v");
@@ -128,7 +134,9 @@ namespace Telegram.Host
 
             if (type == "composite")
             {
-                var composite = new ApplicationDataCompositeValue();
+                // The packaged store's type: the one LocalSettings takes back. Nothing in the app
+                // stores a composite today; a snapshot keeps them all the same.
+                var composite = new Windows.Storage.ApplicationDataCompositeValue();
                 foreach (var pair in value.EnumerateObject())
                 {
                     if (ReadValue(pair.Value) is object inner)
@@ -162,9 +170,9 @@ namespace Telegram.Host
                 "guid" => Guid.Parse(text),
                 "dto" => new DateTimeOffset(long.Parse(text, invariant), TimeSpan.Zero),
                 "ts" => new TimeSpan(long.Parse(text, invariant)),
-                "point" => Numbers() is var p ? new Point(p[0], p[1]) : null,
-                "size" => Numbers() is var z ? new Size(z[0], z[1]) : null,
-                "rect" => Numbers() is var r ? new Rect(r[0], r[1], r[2], r[3]) : null,
+                "point" => Numbers() is var p ? new Point((float)p[0], (float)p[1]) : null,
+                "size" => Numbers() is var z ? new Size((float)z[0], (float)z[1]) : null,
+                "rect" => Numbers() is var r ? new Rect((float)r[0], (float)r[1], (float)r[2], (float)r[3]) : null,
                 "bytes" => Convert.FromBase64String(text),
                 _ => null
             };
@@ -181,7 +189,7 @@ namespace Telegram.Host
             using var document = JsonDocument.Parse(File.ReadAllText(path));
 
             var changes = new List<string>();
-            Compare(document.RootElement, ApplicationData.Current.LocalSettings, string.Empty, restore, changes);
+            Compare(document.RootElement, SettingsStore.Local, string.Empty, restore, changes);
 
             if (changes.Count == 0)
             {
@@ -191,7 +199,7 @@ namespace Telegram.Host
             return (restore ? $"ok restored {changes.Count}: " : $"ok {changes.Count} differ: ") + string.Join("; ", changes);
         }
 
-        private static void Compare(JsonElement saved, ApplicationDataContainer container, string prefix, bool restore, List<string> changes)
+        private static void Compare(JsonElement saved, ISettingsStore container, string prefix, bool restore, List<string> changes)
         {
             var values = saved.GetProperty("values");
             var seen = new HashSet<string>();
@@ -206,25 +214,26 @@ namespace Telegram.Host
                     continue;
                 }
 
-                container.Values.TryGetValue(pair.Name, out var current);
+                container.TryGetValue(pair.Name, out var current);
                 if (!SameValue(current, wanted))
                 {
                     changes.Add($"{prefix}{pair.Name}: {Describe(current)} -> {Describe(wanted)}");
                     if (restore)
                     {
-                        container.Values[pair.Name] = wanted;
+                        container.SetValue(pair.Name, wanted);
                     }
                 }
             }
 
-            foreach (var key in new List<string>(container.Values.Keys))
+            foreach (var key in new List<string>(container.Keys))
             {
                 if (!seen.Contains(key))
                 {
-                    changes.Add($"{prefix}{key}: {Describe(container.Values[key])} -> (none)");
+                    container.TryGetValue(key, out var extra);
+                    changes.Add($"{prefix}{key}: {Describe(extra)} -> (none)");
                     if (restore)
                     {
-                        container.Values.Remove(key);
+                        container.Remove(key);
                     }
                 }
             }
@@ -235,18 +244,23 @@ namespace Telegram.Host
             foreach (var pair in containers.EnumerateObject())
             {
                 known.Add(pair.Name);
-                var child = container.CreateContainer(pair.Name, ApplicationDataCreateDisposition.Always);
-                Compare(pair.Value, child, prefix + pair.Name + "/", restore, changes);
+                Compare(pair.Value, container.GetContainer(pair.Name), prefix + pair.Name + "/", restore, changes);
             }
 
-            foreach (var pair in container.Containers)
+            foreach (var name in new List<string>(container.ContainerNames))
             {
-                if (!known.Contains(pair.Key) && pair.Value.Values.Count > 0)
+                if (known.Contains(name) || !container.TryGetContainer(name, out var added))
                 {
-                    changes.Add($"{prefix}{pair.Key}/: added container with {pair.Value.Values.Count} values");
+                    continue;
+                }
+
+                var addedCount = new List<string>(added.Keys).Count;
+                if (addedCount > 0)
+                {
+                    changes.Add($"{prefix}{name}/: added container with {addedCount} values");
                     if (restore)
                     {
-                        pair.Value.Values.Clear();
+                        added.Clear();
                     }
                 }
             }
@@ -254,7 +268,7 @@ namespace Telegram.Host
 
         private static bool SameValue(object current, object wanted)
         {
-            if (current is ApplicationDataCompositeValue a && wanted is ApplicationDataCompositeValue b)
+            if (current is IDictionary<string, object> a && wanted is IDictionary<string, object> b)
             {
                 if (a.Count != b.Count)
                 {
@@ -285,7 +299,7 @@ namespace Telegram.Host
             return value switch
             {
                 null => "(none)",
-                ApplicationDataCompositeValue composite => $"composite[{composite.Count}]",
+                IDictionary<string, object> composite => $"composite[{composite.Count}]",
                 byte[] bytes => $"bytes[{bytes.Length}]",
                 string s => s.Length > 40 ? "\"" + s.Substring(0, 40) + "…\"" : "\"" + s + "\"",
                 IFormattable formattable => formattable.ToString(null, CultureInfo.InvariantCulture),

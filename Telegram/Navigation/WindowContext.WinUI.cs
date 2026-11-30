@@ -76,6 +76,9 @@ namespace Telegram.Navigation
             _window = window;
             _handle = GetWindowHandle(window);
 
+            // Before anything can show it: the e2e mode's windows must never take the foreground.
+            NoActivate.Attach(_handle);
+
             Dispatcher = DispatcherContext.Current;
 
             // An HWND is 64-bit and Id is an int, so it cannot be the handle. Nothing outside the
@@ -185,6 +188,17 @@ namespace Telegram.Navigation
             // different state it can be in, and none of them covers the others - a hidden window
             // is not a minimized one, and neither is the same as one that is simply behind.
             var appWindow = _window.AppWindow;
+
+            // Shown, never raised: neither Window.Activate nor the foreground below.
+            if (NoActivate.IsEnabled)
+            {
+                if (!appWindow.IsVisible || appWindow.Presenter is OverlappedPresenter { State: OverlappedPresenterState.Minimized })
+                {
+                    Win32.ShowWindow(_handle, Win32.SW_SHOWNOACTIVATE);
+                }
+
+                return;
+            }
 
             if (!appWindow.IsVisible && OpenMaximized)
             {
@@ -324,6 +338,11 @@ namespace Telegram.Navigation
             // Closing is subscribed above and cancels, so the handler has to be off before this or
             // the window would refuse to close and ask the root a second time.
             _window.Close();
+
+            // Unloaded is what normally releases the native caches, and a torn-down tree may never
+            // raise it. Low, so that whatever Unloaded does arrive runs first; the guard in
+            // ReleaseNative makes the second call a no-op.
+            Dispatcher.Dispatch(ReleaseNative, DispatcherQueuePriority.Low);
 
             // The process outlives a main window closed to the icon, and so would an account it
             // was adding: the next window would open on that sign in page.

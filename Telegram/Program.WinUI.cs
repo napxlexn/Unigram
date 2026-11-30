@@ -117,6 +117,9 @@ namespace Telegram
             // whenever the runtime gets to it: the wrappers hold handles in this process and in dwm.
             Telegram.Host.HandleCollector.Start();
 
+            // The e2e driver, with --no-activate only: test commands from LocalState\e2e\cmd.txt.
+            Telegram.Host.E2eDriver.Start();
+
             EnableOptionalChanges();
 
             // The system compositor instead of the in-process one, chosen once per process and
