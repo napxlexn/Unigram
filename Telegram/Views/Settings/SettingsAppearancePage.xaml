@@ -587,6 +587,14 @@
                                                        SelectedIndex="{x:Bind ViewModel.WindowMaterialIndex, Mode=TwoWay}" />
                         </controls:SettingsButton.Badge>
                     </controls:SettingsButton>
+                    <controls:SettingsButton Content="Скло бічної панелі"
+                                             Glyph="&#xF7C4;">
+                        <controls:SettingsButton.Badge>
+                            <controls:SettingsComboBox ItemsSource="{x:Bind ViewModel.GlassOptions}"
+                                                       AutomationProperties.Name="Скло бічної панелі"
+                                                       SelectedIndex="{x:Bind ViewModel.PaneGlassIndex, Mode=TwoWay}" />
+                        </controls:SettingsButton.Badge>
+                    </controls:SettingsButton>
                     <controls:SettingsButton Content="Розташування папок"
                                              Glyph="&#xF7C5;">
                         <controls:SettingsButton.Badge>

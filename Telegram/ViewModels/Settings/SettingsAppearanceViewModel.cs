@@ -713,6 +713,12 @@ namespace Telegram.ViewModels.Settings
             }
         }
 
+        public int PaneGlassIndex
+        {
+            get => IndexOf(AppSettings.Appearance.PaneGlass);
+            set => SetGlass(value, AppSettings.Appearance.PaneGlass, x => AppSettings.Appearance.PaneGlass = x);
+        }
+
         public int HeaderGlassIndex
         {
             get => IndexOf(AppSettings.Appearance.HeaderGlass);
@@ -1221,7 +1227,7 @@ namespace Telegram.ViewModels.Settings
 
         /// <summary>
         /// Everything that draws glass draws it again: the chat's colours and fills, the headers,
-        /// the footer, the glass tuner.
+        /// the footer, the side pane.
         /// </summary>
         internal static void ApplyGlass()
         {
