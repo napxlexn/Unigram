@@ -1,0 +1,250 @@
+{
+    "about": "Спільні тест-вектори HubSync і HubPresence (C-053). Їх проганяють обидві реалізації: TS — D:\\DiscordGlass\\plugin\\logic.ts (tests\\hubsync.vectors.test.mjs), C# — D:\\Unigram\\Telegram\\Host\\GlassHubSync.cs (D:\\Unigram\\Telegram.GlassHub.Tests). Копія у форку має бути однаковою з цим файлом — обидва прогони це перевіряють. Кроки HubSync: поля stamp, queued, editable, hub успадковуються з попереднього кроку (спочатку 1, false, true, {}); user — що користувач змінив перед кроком; changes кроку застосовуються до local. expect: changes — точно, edits — null або точно, pending — ключі в будь-якому порядку.",
+    "confirmMs": 10000,
+    "fileGraceMs": 10000,
+    "agentGraceMs": 90000,
+    "keys": ["base", "edge", "material", "modalBlur", "tintDark"],
+    "hubsync": [
+        {
+            "name": "перший крок застосовує все з GlassHub, далі без змін — нічого",
+            "local": { "base": 70, "edge": 45, "material": "blur" },
+            "steps": [
+                { "now": 1, "hub": { "base": 35, "edge": 55, "material": "blur" }, "expect": { "changes": { "base": 35, "edge": 55 }, "edits": null, "pending": [] } },
+                { "now": 2, "expect": { "changes": {}, "edits": null, "pending": [] } }
+            ]
+        },
+        {
+            "name": "зміна користувача йде агенту округленою, старе значення її не перебиває; GlassHub показав — підтверджено; нове значення GlassHub застосовується",
+            "local": { "base": 70, "edge": 45, "material": "blur" },
+            "steps": [
+                { "now": 1, "hub": { "base": 35, "edge": 55, "material": "blur" }, "expect": { "changes": { "base": 35, "edge": 55 } } },
+                { "now": 2, "user": { "base": 50.4 }, "expect": { "changes": {}, "edits": { "base": 50 }, "pending": ["base"] } },
+                { "now": 3, "queued": true, "expect": { "changes": {}, "edits": null, "pending": ["base"] } },
+                { "now": 4, "queued": false, "expect": { "changes": {}, "edits": null, "pending": ["base"] } },
+                { "now": 5, "stamp": 2, "hub": { "base": 50, "edge": 55, "material": "blur" }, "expect": { "changes": {}, "edits": null, "pending": [] } },
+                { "now": 6, "stamp": 3, "hub": { "base": 60, "edge": 55, "material": "acrylic" }, "expect": { "changes": { "base": 60, "material": "acrylic" }, "edits": null } }
+            ]
+        },
+        {
+            "name": "агент забрав зміну, а новий resolved.json показав інше — перемагає GlassHub, один раз",
+            "local": { "base": 35 },
+            "steps": [
+                { "now": 1, "hub": { "base": 35 }, "expect": { "changes": {}, "edits": null } },
+                { "now": 2, "user": { "base": 80 }, "expect": { "edits": { "base": 80 } } },
+                { "now": 3, "expect": { "changes": {}, "pending": ["base"] } },
+                { "now": 4, "stamp": 2, "expect": { "changes": { "base": 35 }, "edits": null, "pending": [] } },
+                { "now": 5, "expect": { "changes": {}, "edits": null } }
+            ]
+        },
+        {
+            "name": "агент забрав зміну, а resolved.json так і не змінився — через 10 с (строго більше) перемагає GlassHub",
+            "local": { "edge": 55 },
+            "steps": [
+                { "now": 0, "hub": { "edge": 55 }, "expect": { "changes": {} } },
+                { "now": 1000, "user": { "edge": 80 }, "expect": { "edits": { "edge": 80 } } },
+                { "now": 2000, "expect": { "changes": {}, "pending": ["edge"] } },
+                { "now": 12000, "expect": { "changes": {}, "pending": ["edge"] } },
+                { "now": 12001, "expect": { "changes": { "edge": 55 }, "pending": [] } }
+            ]
+        },
+        {
+            "name": "скло вимкнено (editable=false): зміни користувача не йдуть агенту й не перебиваються, доки GlassHub не змінить значення",
+            "local": { "base": 70 },
+            "steps": [
+                { "now": 1, "editable": false, "hub": { "base": 100 }, "expect": { "changes": { "base": 100 }, "edits": null } },
+                { "now": 2, "user": { "base": 40 }, "expect": { "changes": {}, "edits": null, "pending": [] } },
+                { "now": 3, "expect": { "changes": {}, "edits": null } },
+                { "now": 4, "hub": { "base": 90 }, "expect": { "changes": { "base": 90 }, "edits": null } }
+            ]
+        },
+        {
+            "name": "повернення до значення GlassHub перебиває ще не забрану зміну",
+            "local": { "base": 55 },
+            "steps": [
+                { "now": 1, "hub": { "base": 55 }, "expect": { "changes": {} } },
+                { "now": 2, "user": { "base": 60 }, "expect": { "edits": { "base": 60 } } },
+                { "now": 3, "queued": true, "user": { "base": 55 }, "expect": { "changes": {}, "edits": { "base": 55 }, "pending": [] } }
+            ]
+        },
+        {
+            "name": "правка несе всі ще не підтверджені ключі",
+            "local": { "base": 35, "edge": 55 },
+            "steps": [
+                { "now": 1, "hub": { "base": 35, "edge": 55 }, "expect": { "changes": {} } },
+                { "now": 2, "user": { "base": 50 }, "expect": { "edits": { "base": 50 } } },
+                { "now": 3, "queued": true, "user": { "edge": 70 }, "expect": { "edits": { "base": 50, "edge": 70 }, "pending": ["base", "edge"] } },
+                { "now": 4, "queued": false, "expect": { "changes": {}, "edits": null } },
+                { "now": 5, "stamp": 2, "hub": { "base": 50, "edge": 70 }, "expect": { "changes": {}, "edits": null, "pending": [] } }
+            ]
+        },
+        {
+            "name": "нове значення GlassHub для іншого ключа застосовується, поки зміна чекає",
+            "local": { "base": 35, "material": "blur" },
+            "steps": [
+                { "now": 1, "hub": { "base": 35, "material": "blur" }, "expect": { "changes": {} } },
+                { "now": 2, "user": { "base": 50 }, "expect": { "edits": { "base": 50 } } },
+                { "now": 3, "queued": true, "stamp": 2, "hub": { "base": 35, "material": "acrylic" }, "expect": { "changes": { "material": "acrylic" }, "edits": null, "pending": ["base"] } },
+                { "now": 4, "queued": false, "expect": { "changes": {}, "pending": ["base"] } },
+                { "now": 5, "stamp": 3, "hub": { "base": 50, "material": "acrylic" }, "expect": { "changes": {}, "edits": null, "pending": [] } }
+            ]
+        },
+        {
+            "name": "поки агент не забрав файл, нове значення GlassHub для того самого ключа зміну не перебиває",
+            "local": { "edge": 55 },
+            "steps": [
+                { "now": 1, "hub": { "edge": 55 }, "expect": { "changes": {} } },
+                { "now": 2, "user": { "edge": 80 }, "expect": { "edits": { "edge": 80 } } },
+                { "now": 3, "queued": true, "stamp": 2, "hub": { "edge": 60 }, "expect": { "changes": {}, "pending": ["edge"] } },
+                { "now": 4, "queued": false, "expect": { "changes": {}, "pending": ["edge"] } },
+                { "now": 5, "stamp": 3, "expect": { "changes": { "edge": 60 }, "edits": null, "pending": [] } }
+            ]
+        },
+        {
+            "name": "ключа немає в значеннях GlassHub — він не застосовується й не надсилається; з'явився — застосовується, далі надсилається",
+            "local": { "base": 35, "tintDark": "202020" },
+            "steps": [
+                { "now": 1, "hub": { "base": 35 }, "expect": { "changes": {} } },
+                { "now": 2, "user": { "tintDark": "0e1621" }, "expect": { "changes": {}, "edits": null, "pending": [] } },
+                { "now": 3, "stamp": 2, "hub": { "base": 35, "tintDark": "101010" }, "expect": { "changes": { "tintDark": "101010" }, "edits": null } },
+                { "now": 4, "user": { "tintDark": "0e1621" }, "expect": { "changes": {}, "edits": { "tintDark": "0e1621" }, "pending": ["tintDark"] } }
+            ]
+        },
+        {
+            "name": "C-054: розмиття 46 px іде без обрізання й не відскакує",
+            "local": { "modalBlur": 20 },
+            "steps": [
+                { "now": 1, "hub": { "modalBlur": 20 }, "expect": { "changes": {} } },
+                { "now": 2, "user": { "modalBlur": 46 }, "expect": { "edits": { "modalBlur": 46 } } },
+                { "now": 3, "expect": { "changes": {} } },
+                { "now": 4, "stamp": 2, "hub": { "modalBlur": 46 }, "expect": { "changes": {}, "edits": null, "pending": [] } }
+            ]
+        },
+        {
+            "name": "К5: агент показав інше (межі 0..100) — GlassHub перемагає один раз, застосоване не повертається агенту як правка",
+            "local": { "edge": 55 },
+            "steps": [
+                { "now": 1, "hub": { "edge": 55 }, "expect": { "changes": {} } },
+                { "now": 2, "user": { "edge": 80 }, "expect": { "edits": { "edge": 80 } } },
+                { "now": 3, "expect": { "changes": {} } },
+                { "now": 4, "stamp": 2, "hub": { "edge": 79 }, "expect": { "changes": { "edge": 79 } } },
+                { "now": 5, "expect": { "changes": {}, "edits": null, "pending": [] } }
+            ]
+        },
+        {
+            "name": "нова зміна користувача знову чекає підтвердження для всіх ключів, що чекають",
+            "local": { "base": 35, "edge": 55 },
+            "steps": [
+                { "now": 0, "hub": { "base": 35, "edge": 55 }, "expect": { "changes": {} } },
+                { "now": 1000, "user": { "base": 50 }, "expect": { "edits": { "base": 50 } } },
+                { "now": 2000, "expect": { "changes": {}, "pending": ["base"] } },
+                { "now": 3000, "user": { "edge": 70 }, "expect": { "edits": { "base": 50, "edge": 70 } } },
+                { "now": 13000, "expect": { "changes": {}, "pending": ["base", "edge"] } },
+                { "now": 23001, "expect": { "changes": { "base": 35, "edge": 55 }, "edits": null, "pending": [] } }
+            ]
+        },
+        {
+            "name": "рядкові значення: матеріал іде агенту й підтверджується",
+            "local": { "material": "blur" },
+            "steps": [
+                { "now": 1, "hub": { "material": "blur" }, "expect": { "changes": {} } },
+                { "now": 2, "user": { "material": "acrylic" }, "expect": { "edits": { "material": "acrylic" }, "pending": ["material"] } },
+                { "now": 3, "expect": { "changes": {} } },
+                { "now": 4, "stamp": 2, "hub": { "material": "acrylic" }, "expect": { "changes": {}, "edits": null, "pending": [] } }
+            ]
+        },
+        {
+            "name": "числа однакові з точністю до цілого (Math.round), 0,5 — угору",
+            "local": { "base": 50 },
+            "steps": [
+                { "now": 1, "hub": { "base": 50.4 }, "expect": { "changes": {}, "edits": null } },
+                { "now": 2, "user": { "base": 50.3 }, "expect": { "changes": {}, "edits": null, "pending": [] } },
+                { "now": 3, "user": { "base": 50.5 }, "expect": { "changes": {}, "edits": { "base": 51 }, "pending": ["base"] } }
+            ]
+        }
+    ],
+    "presence": [
+        {
+            "name": "з'являється з добрим файлом і працюючим агентом",
+            "steps": [
+                { "now": 0, "file": "ok", "agent": true, "installed": null, "present": true },
+                { "now": 1500, "file": "ok", "agent": true, "installed": null, "present": true }
+            ]
+        },
+        {
+            "name": "встановлений, але не запущений GlassHub не показується; агент запустився — є",
+            "steps": [
+                { "now": 0, "file": "ok", "agent": false, "installed": true, "present": false },
+                { "now": 90000, "file": "ok", "agent": false, "installed": true, "present": false },
+                { "now": 91500, "file": "ok", "agent": true, "installed": null, "present": true }
+            ]
+        },
+        {
+            "name": "невідомо, чи працює агент (null), — вважається, що працює",
+            "steps": [
+                { "now": 0, "file": "ok", "agent": null, "installed": null, "present": true },
+                { "now": 200000, "file": "ok", "agent": null, "installed": null, "present": true }
+            ]
+        },
+        {
+            "name": "перезапуск агента в межах 90 с не мигтить; довше — GlassHub зник",
+            "steps": [
+                { "now": 0, "file": "ok", "agent": true, "installed": null, "present": true },
+                { "now": 1500, "file": "ok", "agent": false, "installed": true, "present": true },
+                { "now": 60000, "file": "ok", "agent": false, "installed": true, "present": true },
+                { "now": 61500, "file": "ok", "agent": true, "installed": null, "present": true },
+                { "now": 150000, "file": "ok", "agent": false, "installed": true, "present": true },
+                { "now": 239999, "file": "ok", "agent": false, "installed": true, "present": true },
+                { "now": 240000, "file": "ok", "agent": false, "installed": true, "present": false },
+                { "now": 241500, "file": "ok", "agent": true, "installed": null, "present": true }
+            ]
+        },
+        {
+            "name": "агент не працює і його прибрано (uninstall.ps1) — зник одразу",
+            "steps": [
+                { "now": 0, "file": "ok", "agent": true, "installed": null, "present": true },
+                { "now": 1500, "file": "ok", "agent": false, "installed": true, "present": true },
+                { "now": 3000, "file": "ok", "agent": false, "installed": false, "present": false }
+            ]
+        },
+        {
+            "name": "одинична помилка читання нічого не скидає; файла немає 10 с — зник; з'явився — знову є",
+            "steps": [
+                { "now": 0, "file": "ok", "agent": true, "installed": null, "present": true },
+                { "now": 1500, "file": "error", "agent": true, "installed": null, "present": true },
+                { "now": 3000, "file": "ok", "agent": true, "installed": null, "present": true },
+                { "now": 4500, "file": "missing", "agent": true, "installed": null, "present": true },
+                { "now": 14499, "file": "missing", "agent": true, "installed": null, "present": true },
+                { "now": 14500, "file": "missing", "agent": true, "installed": null, "present": false },
+                { "now": 16000, "file": "missing", "agent": true, "installed": null, "present": false },
+                { "now": 17500, "file": "ok", "agent": true, "installed": null, "present": true }
+            ]
+        },
+        {
+            "name": "чужий формат (version ≠ 1, немає apps.<id>) довше 10 с — зник",
+            "steps": [
+                { "now": 0, "file": "ok", "agent": true, "installed": null, "present": true },
+                { "now": 1000, "file": "foreign", "agent": true, "installed": null, "present": true },
+                { "now": 11000, "file": "foreign", "agent": true, "installed": null, "present": false }
+            ]
+        },
+        {
+            "name": "поганий файл не дає з'явитися",
+            "steps": [
+                { "now": 0, "file": "error", "agent": true, "installed": null, "present": false },
+                { "now": 1500, "file": "missing", "agent": true, "installed": null, "present": false },
+                { "now": 3000, "file": "ok", "agent": true, "installed": null, "present": true }
+            ]
+        },
+        {
+            "name": "добре читання між поганими починає відлік знову",
+            "steps": [
+                { "now": 0, "file": "ok", "agent": true, "installed": null, "present": true },
+                { "now": 1000, "file": "error", "agent": true, "installed": null, "present": true },
+                { "now": 9000, "file": "ok", "agent": true, "installed": null, "present": true },
+                { "now": 10000, "file": "error", "agent": true, "installed": null, "present": true },
+                { "now": 19999, "file": "error", "agent": true, "installed": null, "present": true },
+                { "now": 20000, "file": "error", "agent": true, "installed": null, "present": false }
+            ]
+        }
+    ]
+}

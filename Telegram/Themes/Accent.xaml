@@ -2,6 +2,7 @@
                     xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
                     xmlns:controls="using:Telegram.Controls"
                     xmlns:media="using:Telegram.Controls.Media"
+                    xmlns:muxm="using:Microsoft.UI.Xaml.Media"
                     xmlns:s="using:System">
 
     <ResourceDictionary.ThemeDictionaries>
@@ -26,6 +27,12 @@
             <media:SolidGaussianBrush x:Key="MessageServiceBackgroundBrush"
                                       FallbackColor="#667A8A96"
                                       TintColor="#78787878" />
+
+            <!-- A second pane of glass laid over the window's: it refracts (blurs) what is under it
+                 and darkens it a little, with light catching its rim. -->
+            <media:SolidGaussianBrush x:Key="ChatFooterGlassBrush"
+                                      FallbackColor="#F0181818"
+                                      TintColor="#8C161616" />
         </ResourceDictionary>
         <ResourceDictionary x:Key="Light">
             <x:String x:Key="BreadcrumbBarChevronLeftToRight">&#xE0E3;</x:String>
@@ -50,8 +57,26 @@
             <media:SolidGaussianBrush x:Key="MessageServiceBackgroundBrush"
                                       FallbackColor="#667A8A96"
                                       TintColor="#34000000" />
+
+            <!-- The same pane on light: it brightens instead. -->
+            <media:SolidGaussianBrush x:Key="ChatFooterGlassBrush"
+                                      FallbackColor="#F2FAFAFA"
+                                      TintColor="#A6FFFFFF" />
         </ResourceDictionary>
     </ResourceDictionary.ThemeDictionaries>
+
+    <!-- The lamp glow inside a reaction capsule: warm light from its middle, nothing at its edge.
+         Clear unless the reaction style glows; MessageStyle sets its stops in place. -->
+    <muxm:RadialGradientBrush x:Key="MessageReactionGlowBrush"
+                              Center="0.5,0.5"
+                              RadiusX="0.6"
+                              RadiusY="0.9"
+                              GradientOrigin="0.5,0.5">
+        <GradientStop Color="#00FFFFFF"
+                      Offset="0" />
+        <GradientStop Color="#00FFFFFF"
+                      Offset="1" />
+    </muxm:RadialGradientBrush>
 
     <!--<Thickness x:Key="EllipsisButtonPadding">16,23,16,0</Thickness>-->
 
@@ -64,8 +89,7 @@
     <Thickness x:Key="MessageContentPadding">10,4,10,6</Thickness>
     <Thickness x:Key="MessageContentMargin">0,0,0,0</Thickness>
 
-    <CornerRadius x:Key="MessageServiceCornerRadius">11</CornerRadius>
-    <CornerRadius x:Key="MessageOverlayCornerRadius">10</CornerRadius>
+    <!-- MessageServiceCornerRadius and MessageOverlayCornerRadius are written by Theme, from the settings. -->
 
     <HorizontalAlignment x:Key="MessageHorizontalAlignment">Left</HorizontalAlignment>
     <HorizontalAlignment x:Key="MessageHorizontalAlignmentOut">Right</HorizontalAlignment>

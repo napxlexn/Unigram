@@ -66,6 +66,7 @@ namespace Telegram.Common
 
                 UpdateEmojiSet();
                 UpdateScrolls();
+                UpdateRadii(null);
             }
             catch (Exception ex)
             {
@@ -196,6 +197,313 @@ namespace Telegram.Common
         private readonly Dictionary<ElementTheme, ThemeParameters> _parameters = new();
 
         /// <summary>
+        /// The opaque page surfaces that sit between the window material and the content. Their
+        /// alpha follows <see cref="AppearanceSettings.BackgroundOpacity"/>; everything else -
+        /// bubbles, controls, cards, dialogs - keeps its own, so text stays readable.
+        /// </summary>
+        // Surfaces App.xaml declares itself, which win over this dictionary and so never see the
+        // loop below. Their own colours are kept here the first time they are touched, so that the
+        // alpha is always taken from the original rather than compounded.
+        private static readonly string[] _barSurfaces =
+        {
+            "PageSubHeaderBackgroundBrush2",
+            "PageSubHeaderBackgroundSolidBrush",
+        };
+
+        // The channel footer - Mute/Unmute with the gift button on top of it - floats over the
+        // messages, and at the bars' opacity they showed straight through its label.
+        private const string FooterSurface = "ChatFooterBackgroundBrush";
+        private const double FooterMinimumOpacity = 0.9;
+
+        private static readonly Dictionary<Brush, Color> _applicationSurfaceColors = new();
+
+        #region IsSurface
+
+        /// <summary>
+        /// For the few layers that paint a framework brush of their own between the window and
+        /// the content - the detail pane's material, the folders rail - and so are out of reach
+        /// of the theme pass: their background steps aside with the page surfaces while a window
+        /// material is on, and comes back when it is not. Border only, which is all they are.
+        /// </summary>
+        public static readonly DependencyProperty IsSurfaceProperty =
+            DependencyProperty.RegisterAttached("IsSurface", typeof(bool), typeof(Theme), new PropertyMetadata(false, OnIsSurfaceChanged));
+
+        public static bool GetIsSurface(DependencyObject element) => (bool)element.GetValue(IsSurfaceProperty);
+
+        public static void SetIsSurface(DependencyObject element, bool value) => element.SetValue(IsSurfaceProperty, value);
+
+        private static readonly System.Runtime.CompilerServices.ConditionalWeakTable<Windows.UI.Xaml.Controls.Border, SurfaceState> _surfaceStates = new();
+
+        /// <summary>
+        /// One per surface: the brush it was given in markup, so that it can be put back, and
+        /// whether it is subscribed. The flag is what keeps a second Loaded - XAML raises it again
+        /// when an element is re-parented - from adding a second handler to a static event that
+        /// would then root the element for the life of the process.
+        /// </summary>
+        private sealed class SurfaceState
+        {
+            private readonly WeakReference<Windows.UI.Xaml.Controls.Border> _border;
+            private readonly Brush _original;
+            private bool _subscribed;
+
+            public SurfaceState(Windows.UI.Xaml.Controls.Border border)
+            {
+                _border = new WeakReference<Windows.UI.Xaml.Controls.Border>(border);
+                _original = border.Background;
+            }
+
+            public void Apply()
+            {
+                if (_border.TryGetTarget(out var border))
+                {
+                    border.Background = GetSurfaceOpacity() == 0 ? null : _original;
+                }
+            }
+
+            public void Subscribe()
+            {
+                Apply();
+
+                if (!_subscribed)
+                {
+                    _subscribed = true;
+                    AppearanceSettings.MaterialChanged += OnMaterialChanged;
+                }
+            }
+
+            public void Unsubscribe()
+            {
+                if (_subscribed)
+                {
+                    _subscribed = false;
+                    AppearanceSettings.MaterialChanged -= OnMaterialChanged;
+                }
+            }
+
+            private void OnMaterialChanged(object sender, EventArgs args)
+            {
+                if (_border.TryGetTarget(out var border))
+                {
+                    border.BeginOnUIThread(Apply);
+                }
+                else
+                {
+                    Unsubscribe();
+                }
+            }
+        }
+
+        private static void OnIsSurfaceChanged(DependencyObject d, DependencyPropertyChangedEventArgs e)
+        {
+            if (d is not Windows.UI.Xaml.Controls.Border border || e.NewValue is not true || _surfaceStates.TryGetValue(border, out _))
+            {
+                return;
+            }
+
+            var state = new SurfaceState(border);
+            _surfaceStates.Add(border, state);
+
+            border.Loaded += (s, args) => state.Subscribe();
+            border.Unloaded += (s, args) => state.Unsubscribe();
+
+            if (border.IsLoaded)
+            {
+                state.Subscribe();
+            }
+        }
+
+        #endregion
+
+        /// <summary>
+        /// Where a host can draw a window material, the page surfaces step aside entirely and a
+        /// single tint over the whole window carries the opacity - see Host\WindowBackdrop.cs.
+        /// Stacking it per surface instead made the glass denser wherever two of them overlap,
+        /// and left a slider that barely moved anything that was already see-through.
+        /// Elsewhere the surfaces themselves are the only thing there is to fade.
+        /// </summary>
+        internal static double GetSurfaceOpacity()
+        {
+            if (WindowContext.SupportsWindowMaterials && AppSettings.Appearance.WindowMaterial != WindowMaterial.None)
+            {
+                return 0;
+            }
+
+            return AppSettings.Appearance.BackgroundOpacity / 100d;
+        }
+
+        /// <summary>
+        /// Recoloured in place, so that every ThemeResource already pointing at them repaints.
+        /// The acrylic one only ever draws its fallback in an island, which is why that is the
+        /// colour that carries the alpha.
+        /// </summary>
+        private static void UpdateApplicationSurfaces(TelegramTheme requested, double barOpacity)
+        {
+            var key = requested == TelegramTheme.Light ? "Light" : "Default";
+            if (!Application.Current.Resources.ThemeDictionaries.TryGetValue(key, out var value) || value is not ResourceDictionary dictionary)
+            {
+                return;
+            }
+
+            foreach (var name in _barSurfaces)
+            {
+                FadeApplicationSurface(dictionary, name, barOpacity);
+            }
+
+            FadeApplicationSurface(dictionary, FooterSurface, Math.Max(barOpacity, FooterMinimumOpacity));
+        }
+
+        private static void FadeApplicationSurface(ResourceDictionary dictionary, string name, double opacity)
+        {
+            if (!dictionary.TryGetValue(name, out var resource))
+            {
+                return;
+            }
+
+            if (resource is Microsoft.UI.Xaml.Media.AcrylicBrush acrylic)
+            {
+                if (!_applicationSurfaceColors.TryGetValue(acrylic, out var original))
+                {
+                    _applicationSurfaceColors[acrylic] = original = acrylic.FallbackColor;
+                }
+
+                original.A = (byte)(original.A * opacity);
+                acrylic.FallbackColor = original;
+            }
+            else if (resource is SolidColorBrush solid)
+            {
+                if (!_applicationSurfaceColors.TryGetValue(solid, out var original))
+                {
+                    _applicationSurfaceColors[solid] = original = solid.Color;
+                }
+
+                original.A = (byte)(original.A * opacity);
+                solid.Color = original;
+            }
+        }
+
+        /// <summary>
+        /// The hairlines of the theme's own palette - between the big parts of the window, under
+        /// the headers, and the separators inside lists and bubbles (the line above a post's
+        /// comments). <see cref="AppearanceSettings.SeparatorMode"/> hides or relights them; the
+        /// framework's card and divider strokes are written in <see cref="Update"/> alongside.
+        /// </summary>
+        private static readonly HashSet<string> _separators = new()
+        {
+            "NavigationViewItemSeparatorForeground",
+            "PageHeaderBorderBrush",
+            "TelegramSeparatorMediumBrush",
+        };
+
+        /// <summary>
+        /// A hairline as <see cref="AppearanceSettings.SeparatorMode"/> wants it. A line is dark
+        /// or light by its own colour: the same theme has both - black strokes around cards,
+        /// white ones in the panes - and only the dark ones show up as grime over glass.
+        /// </summary>
+        /// <summary>
+        /// The radii the styles read from resources, as the settings have them: here, in this
+        /// dictionary itself, ahead of WinUI's own merged into it - and, for the ones WinUI
+        /// keeps per theme, in the theme's dictionary too. A template takes them as it is
+        /// applied, so what is already on screen keeps the old ones until it is made again.
+        /// </summary>
+        private void UpdateRadii(ResourceDictionary themed)
+        {
+            var appearance = AppSettings.Appearance;
+
+            foreach (var (key, id) in new[]
+            {
+                ("ControlCornerRadius", RadiusTree.Fields),
+                ("OverlayCornerRadius", RadiusTree.Overlays),
+                ("NavigationViewContentGridCornerRadius", RadiusTree.ContentFrame),
+                ("GlyphButtonCornerRadius", RadiusTree.GlyphButtons),
+                ("ListItemCornerRadius", RadiusTree.ListItems),
+                ("MessageServiceCornerRadius", RadiusTree.Service),
+                ("MessageOverlayCornerRadius", RadiusTree.MediaButtons),
+            })
+            {
+                var radius = new CornerRadius(appearance.GetRadius(id));
+                this[key] = radius;
+
+                if (themed != null)
+                {
+                    themed[key] = radius;
+                }
+            }
+        }
+
+        /// <summary>
+        /// A theme colour at the saturation the settings ask for, its lightness kept: towards
+        /// its own grey below 100%, away from it above, down to grey at nothing.
+        /// </summary>
+        public static Color Saturate(Color color)
+        {
+            var amount = AppSettings.Appearance.ThemeSaturation / 100d;
+            if (amount == 1)
+            {
+                return color;
+            }
+
+            var grey = 0.299 * color.R + 0.587 * color.G + 0.114 * color.B;
+
+            byte Channel(byte value) => (byte)Math.Clamp(Math.Round(grey + (value - grey) * amount), 0, 255);
+
+            return Color.FromArgb(color.A, Channel(color.R), Channel(color.G), Channel(color.B));
+        }
+
+        private static (string Key, Color Fill)[] GetFieldFills(bool lightTheme)
+        {
+            var kind = AppSettings.Appearance.FieldGlass;
+            if (kind == Services.Settings.GlassKind.Original)
+            {
+                return lightTheme
+                    ? new[] { ("TextControlBackground", Color.FromArgb(0xB3, 0xFF, 0xFF, 0xFF)), ("TextControlBackgroundPointerOver", Color.FromArgb(0x80, 0xF9, 0xF9, 0xF9)), ("TextControlBackgroundFocused", Color.FromArgb(0xFF, 0xFF, 0xFF, 0xFF)) }
+                    : new[] { ("TextControlBackground", Color.FromArgb(0x0F, 0xFF, 0xFF, 0xFF)), ("TextControlBackgroundPointerOver", Color.FromArgb(0x15, 0xFF, 0xFF, 0xFF)), ("TextControlBackgroundFocused", Color.FromArgb(0xB3, 0x1E, 0x1E, 0x1E)) };
+            }
+
+            var tint = Glass.Resolve(kind, !lightTheme).Tint ?? (lightTheme ? Color.FromArgb(0x80, 0xFF, 0xFF, 0xFF) : Color.FromArgb(0x60, 0x20, 0x20, 0x24));
+
+            Color Denser(double factor)
+            {
+                var color = tint;
+                color.A = (byte)Math.Clamp(color.A * factor, 0, 255);
+                return color;
+            }
+
+            return new[] { ("TextControlBackground", tint), ("TextControlBackgroundPointerOver", Denser(1.2)), ("TextControlBackgroundFocused", Denser(1.45)) };
+        }
+
+        public static Color GetSeparatorColor(Color color, bool lightTheme)
+        {
+            var mode = AppSettings.Appearance.SeparatorMode;
+            if (mode == SeparatorMode.Original || color.A == 0)
+            {
+                return color;
+            }
+
+            var dark = 0.299 * color.R + 0.587 * color.G + 0.114 * color.B < 128;
+
+            return mode switch
+            {
+                SeparatorMode.HideAll => Colors.Transparent,
+                SeparatorMode.HideDark when dark => Colors.Transparent,
+                // As faint as the light lines the dark theme already has; on a light theme the
+                // white has to be stronger to show at all over glass.
+                SeparatorMode.DarkToLight when dark => Color.FromArgb(lightTheme ? (byte)0x80 : (byte)0x24, 0xFF, 0xFF, 0xFF),
+                _ => color
+            };
+        }
+
+        private static readonly HashSet<string> _surfaces = new()
+        {
+            "ApplicationPageBackgroundThemeBrush",
+            "ChatPageBackgroundBrush",
+            "PageHeaderBackgroundBrush",
+            "PageSubHeaderBackgroundBrush",
+            "PageBackgroundDarkBrush",
+            "PageTitleBackgroundBrush",
+            "SolidBackgroundFillColorBaseBrush",
+        };
+
+        /// <summary>
         /// The bot API's view of the theme. It differs between light and dark, so the window
         /// asking has to say which of the two it is currently showing.
         /// </summary>
@@ -318,11 +626,11 @@ namespace Telegram.Common
                 {
                     if (shades != null && shades.TryGetValue(shade, out Color accent))
                     {
-                        return accent;
+                        return Saturate(accent);
                     }
                     else
                     {
-                        return SystemAccentPalette.GetShade(ThemeInfoBase.Accents[requested == TelegramTheme.Dark ? TelegramThemeType.Night : TelegramThemeType.Day], shade);
+                        return Saturate(SystemAccentPalette.GetShade(ThemeInfoBase.Accents[requested == TelegramTheme.Dark ? TelegramThemeType.Night : TelegramThemeType.Day], shade));
                     }
                 }
 
@@ -349,6 +657,9 @@ namespace Telegram.Common
                     }
                 }
 
+                var surfaceOpacity = GetSurfaceOpacity();
+                var lightTheme = requested == TelegramTheme.Light;
+
                 foreach (var item in lookup)
                 {
                     var kind = item.Value.Kind;
@@ -364,16 +675,26 @@ namespace Telegram.Common
                         }
                         else if (values != null && values.TryGetValue(item.Key, out Color themed))
                         {
-                            value = themed;
+                            value = Saturate(themed);
                         }
                         else
                         {
-                            value = item.Value.Color;
+                            value = Saturate(item.Value.Color);
                         }
 
                         if (themeParameters.ContainsKey(item.Key))
                         {
                             themeParameters[item.Key] = value.ToValue();
+                        }
+
+                        // After the bot API copy: web apps get the theme's real, opaque colour.
+                        if (_surfaces.Contains(item.Key))
+                        {
+                            value.A = (byte)(value.A * surfaceOpacity);
+                        }
+                        else if (_separators.Contains(item.Key))
+                        {
+                            value = GetSeparatorColor(value, lightTheme);
                         }
 
                         AddOrUpdate<SolidColorBrush>(target, item.Key, create,
@@ -424,6 +745,60 @@ namespace Telegram.Common
                             update.AlwaysUseFallback = !PowerSavingPolicy.AreMaterialsEnabled;
                         });
                     }
+                }
+
+                if (_isPrimary)
+                {
+                    // The header and composer bars keep a tint of their own even under a window
+                    // material, at the window's opacity: fully clear, the messages scrolling
+                    // beneath them showed straight through their text.
+                    UpdateApplicationSurfaces(requested, surfaceOpacity > 0 ? surfaceOpacity : AppSettings.Appearance.BackgroundOpacity / 100d);
+                    MessageStyle.ApplyServiceStyle();
+                }
+
+                // Not in the lookup - they are WinUI's own - so they are written here, with WinUI's
+                // values, to give the separator setting brushes to work on. The card stroke is
+                // also what outlines the settings cards and splits their rows; SettingsItemBorderBrush
+                // is its alias, kept here rather than in App.xaml so that it follows.
+                var cardStroke = GetSeparatorColor(lightTheme ? Color.FromArgb(0x0F, 0, 0, 0) : Color.FromArgb(0x19, 0, 0, 0), lightTheme);
+                var dividerStroke = GetSeparatorColor(lightTheme ? Color.FromArgb(0x0F, 0, 0, 0) : Color.FromArgb(0x15, 0xFF, 0xFF, 0xFF), lightTheme);
+
+                foreach (var key in new[] { "NavigationViewContentGridBorderBrush", "CardStrokeColorDefaultBrush", "SettingsItemBorderBrush" })
+                {
+                    AddOrUpdate<SolidColorBrush>(target, key, create,
+                        update => update.Color = cardStroke);
+                }
+
+                AddOrUpdate<SolidColorBrush>(target, "DividerStrokeColorDefaultBrush", create,
+                    update => update.Color = dividerStroke);
+
+                UpdateRadii(target);
+
+                // WinUI's accent resources, which its own brushes are made of, desaturated with
+                // the theme - and its own again when the theme is left at full colour.
+                foreach (var (key, shade) in new[]
+                {
+                    ("SystemAccentColor", AccentShade.Default),
+                    ("SystemAccentColorLight1", AccentShade.Light1), ("SystemAccentColorLight2", AccentShade.Light2), ("SystemAccentColorLight3", AccentShade.Light3),
+                    ("SystemAccentColorDark1", AccentShade.Dark1), ("SystemAccentColorDark2", AccentShade.Dark2), ("SystemAccentColorDark3", AccentShade.Dark3),
+                })
+                {
+                    if (AppSettings.Appearance.ThemeSaturation != 100)
+                    {
+                        target[key] = GetShade(shade);
+                    }
+                    else if (target.ContainsKey(key))
+                    {
+                        target.Remove(key);
+                    }
+                }
+
+                // The text fields' fills, WinUI's own unless a glass is chosen for them: then its
+                // tint, a little denser where the pointer is and denser still while typing.
+                foreach (var (key, fill) in GetFieldFills(lightTheme))
+                {
+                    AddOrUpdate<SolidColorBrush>(target, key, create,
+                        update => update.Color = fill);
                 }
 
                 PatchTextControlElevationBorderFocusedBrush(requested, target, lookup, "TextControlElevationBorderFocusedBrush", create, GetShade);
@@ -776,9 +1151,13 @@ namespace Telegram.Common
                 // The tables are keyed on the neutral name; a theme spells out the direction.
                 var key = brush.Key[..^5] + _suffix;
 
-                brush.Value.Color = values != null && values.TryGetValue(key, out Color color)
-                    ? color
+                var color = values != null && values.TryGetValue(key, out Color themed)
+                    ? themed
                     : defaults[brush.Key];
+
+                // The glass styles ride on these brushes, so that a change repaints every
+                // visible bubble without touching any of them.
+                brush.Value.Color = MessageStyle.Adjust(brush.Key, color, parent, _suffix == "Outgoing");
             }
 
             UpdateBackground(parent);
@@ -811,6 +1190,7 @@ namespace Telegram.Common
             { "MessageCallMissedForegroundBrush", Color.FromArgb(0xFF, 0xDD, 0x58, 0x49) },
             { "MessageReactionBackgroundBrush", Color.FromArgb(0xFF, 0xD5, 0xF1, 0xC9) },
             { "MessageReactionForegroundBrush", Color.FromArgb(0xFF, 0x45, 0xA3, 0x2D) },
+            { "MessageReactionBorderBrush", Color.FromArgb(0x00, 0x00, 0x00, 0x00) },
             { "MessageReactionChosenBackgroundBrush", Color.FromArgb(0xFF, 0x5F, 0xBE, 0x67) },
             { "MessageReactionChosenForegroundBrush", Color.FromArgb(0xFF, 0xFF, 0xFF, 0xFF) },
         };
@@ -836,6 +1216,7 @@ namespace Telegram.Common
             { "MessageCallMissedForegroundBrush", Color.FromArgb(0xFF, 0xED, 0x50, 0x50) },
             { "MessageReactionBackgroundBrush", Color.FromArgb(0xFF, 0x2B, 0x41, 0x53) },
             { "MessageReactionForegroundBrush", Color.FromArgb(0xFF, 0x7A, 0xC3, 0xF4) },
+            { "MessageReactionBorderBrush", Color.FromArgb(0x00, 0x00, 0x00, 0x00) },
             { "MessageReactionChosenBackgroundBrush", Color.FromArgb(0xFF, 0x31, 0x8E, 0xE4) },
             { "MessageReactionChosenForegroundBrush", Color.FromArgb(0xFF, 0x33, 0x39, 0x3F) },
         };
@@ -867,6 +1248,7 @@ namespace Telegram.Common
             { "MessageCallMissedForegroundBrush", Color.FromArgb(0xFF, 0xDD, 0x58, 0x49) },
             { "MessageReactionBackgroundBrush", Color.FromArgb(0xFF, 0xE8, 0xF5, 0xFC) },
             { "MessageReactionForegroundBrush", Color.FromArgb(0xFF, 0x16, 0x8D, 0xCD) },
+            { "MessageReactionBorderBrush", Color.FromArgb(0x00, 0x00, 0x00, 0x00) },
             { "MessageReactionChosenBackgroundBrush", Color.FromArgb(0xFF, 0x40, 0xA7, 0xE3) },
             { "MessageReactionChosenForegroundBrush", Color.FromArgb(0xFF, 0xFF, 0xFF, 0xFF) },
         };
@@ -892,6 +1274,7 @@ namespace Telegram.Common
             { "MessageCallMissedForegroundBrush", Color.FromArgb(0xFF, 0xED, 0x50, 0x50) },
             { "MessageReactionBackgroundBrush", Color.FromArgb(0xFF, 0x3A, 0x47, 0x54) },
             { "MessageReactionForegroundBrush", Color.FromArgb(0xFF, 0x67, 0xBB, 0xF3) },
+            { "MessageReactionBorderBrush", Color.FromArgb(0x00, 0x00, 0x00, 0x00) },
             { "MessageReactionChosenBackgroundBrush", Color.FromArgb(0xFF, 0x6E, 0xB2, 0xEE) },
             { "MessageReactionChosenForegroundBrush", Color.FromArgb(0xFF, 0x33, 0x39, 0x3F) },
         };

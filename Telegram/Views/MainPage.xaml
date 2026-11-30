@@ -4,6 +4,7 @@
                    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
                    xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
                    xmlns:muxc="using:Microsoft.UI.Xaml.Controls"
+                   xmlns:common="using:Telegram.Common"
                    xmlns:controls="using:Telegram.Controls"
                    xmlns:calls="using:Telegram.Controls.Calls"
                    xmlns:cells="using:Telegram.Controls.Cells"
@@ -182,6 +183,7 @@
               Grid.Row="2">
             <Border BackgroundSizing="OuterBorderEdge"
                     Background="{ThemeResource LayerOnMicaBaseAltFillColorDefaultBrush}"
+                    common:Theme.IsSurface="True"
                     BorderBrush="{ThemeResource NavigationViewContentGridBorderBrush}"
                     BorderThickness="0,0,1,0"
                     Margin="0,-40,0,0" />
@@ -233,7 +235,7 @@
                         <Setter Property="Margin"
                                 Value="0,0,0,4" />
                         <Setter Property="CornerRadius"
-                                Value="4" />
+                                Value="{ThemeResource ListItemCornerRadius}" />
                         <Setter Property="Template">
                             <Setter.Value>
                                 <ControlTemplate TargetType="controls:TopNavViewItem">

@@ -268,6 +268,8 @@ namespace Telegram.Controls.Chats
                 _window.ChatThemeChanged += OnChatThemeChanged;
             }
 
+            Services.Settings.AppearanceSettings.MessageStyleChanged += OnMessageStyleChanged;
+
             // Brushes that connected before Loaded already have a size, but a resize while the owner
             // was away raises no SizeChanged now.
             UpdateEndPoints();
@@ -290,11 +292,18 @@ namespace Telegram.Controls.Chats
             {
                 _window.ChatThemeChanged -= OnChatThemeChanged;
             }
+
+            Services.Settings.AppearanceSettings.MessageStyleChanged -= OnMessageStyleChanged;
         }
 
         private void OnChatThemeChanged(object sender, EventArgs e)
         {
             Update();
+        }
+
+        private void OnMessageStyleChanged(object sender, EventArgs e)
+        {
+            _owner.BeginOnUIThread(Update);
         }
 
         private void OnActualThemeChanged(FrameworkElement sender, object args)
@@ -389,6 +398,15 @@ namespace Telegram.Controls.Chats
             }
 
             stops = stops?.Count > 0 ? stops : null;
+
+            // Own message colours replace the theme's outgoing fill too, gradient included:
+            // the bubble then paints the plain colour the message brushes carry.
+            if (AppSettings.Appearance.UseCustomMessageColors)
+            {
+                stops = null;
+                animated = false;
+                fallbackColor = AppSettings.Appearance.CustomOutgoingColor;
+            }
 
             // Only a real change moves the version: every reconnect and every window event lands
             // here, and an unchanged theme must leave the brushes alone.
@@ -609,6 +627,19 @@ namespace Telegram.Controls.Chats
             }
         }
 
+        /// <summary>
+        /// Rebuilds the stops from the colours already held, for a glass style that changed the
+        /// alpha they are drawn at.
+        /// </summary>
+        public void RefreshStops()
+        {
+            if (_gradientBrush != null && _colors != null)
+            {
+                _gradientBrush.ColorStops.Clear();
+                ApplyColorStops(_colors);
+            }
+        }
+
         private void ApplyColorStops(Vector<int> value)
         {
             Span<int> sorted = stackalloc int[4];
@@ -619,9 +650,17 @@ namespace Telegram.Controls.Chats
             var offset = 0f;
             var step = 1f / (count - 1);
 
+            // A glass bubble style makes the gradient as translucent as a solid fill would be.
+            var alpha = AppSettings.Appearance.BubbleGlass != Services.Settings.GlassKind.Original
+                ? (byte)(255 * AppSettings.Appearance.BubbleOpacity / 100)
+                : (byte)255;
+
             for (int i = 0; i < count; i++)
             {
-                _gradientBrush.ColorStops.Add(_gradientBrush.Compositor.CreateColorGradientStop(offset, sorted[i].ToColor()));
+                var color = Theme.Saturate(sorted[i].ToColor());
+                color.A = alpha;
+
+                _gradientBrush.ColorStops.Add(_gradientBrush.Compositor.CreateColorGradientStop(offset, color));
                 offset += step;
             }
         }

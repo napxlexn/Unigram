@@ -206,6 +206,13 @@
                                 <RowDefinition Height="Auto" />
                                 <RowDefinition Height="Auto" />
                             </Grid.RowDefinitions>
+                            <!-- The bubble's glass, drawn by SmoothGlass under everything in it; empty and unloaded under the original style. -->
+                            <Border x:Name="GlassHost"
+                                    x:Load="False"
+                                    IsHitTestVisible="False"
+                                    Grid.ColumnSpan="3"
+                                    Grid.RowSpan="3" />
+
                             <Border x:Load="False"
                                     x:Name="BackgroundPanel"
                                     Background="{ThemeResource PageSubHeaderBackgroundSolidBrush}"
@@ -375,6 +382,14 @@
                                                Grid.Column="2" />
                                 </Grid>
                             </HyperlinkButton>
+
+                            <!-- Holds the glow of the text, reactions and the like under the lamp styles - never
+                                 of the media; empty and unloaded otherwise. Last, over all of it. -->
+                            <Border x:Name="GlowHost"
+                                    x:Load="False"
+                                    IsHitTestVisible="False"
+                                    Grid.ColumnSpan="3"
+                                    Grid.RowSpan="3" />
                         </Grid>
 
                         <local:ReplyMarkupInlinePanel x:Name="Markup"

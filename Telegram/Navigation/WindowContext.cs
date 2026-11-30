@@ -766,6 +766,15 @@ namespace Telegram.Navigation
 
         private void ReleaseNative()
         {
+            // Both Unloaded and the shutdown drain get here, and Unloaded may not arrive at all
+            // for a torn-down tree, so the second call must be a no-op.
+            if (_nativeReleased)
+            {
+                return;
+            }
+
+            _nativeReleased = true;
+
 #if NET9_0_OR_GREATER
             FormattedTextBlock.ReleaseNative(_xamlRoot);
             FormattedTextBlockRecyclePool.Release(_xamlRoot);
@@ -1001,6 +1010,8 @@ namespace Telegram.Navigation
 
             ViewService.OnWindowLoaded();
         }
+
+        private bool _nativeReleased;
 
         private void OnUnloaded(object sender, RoutedEventArgs e)
         {

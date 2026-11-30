@@ -85,7 +85,10 @@ namespace Telegram.Services
         private static int? _verbosityLevel;
         public static int VerbosityLevel
         {
-            get => _verbosityLevel ??= _local.GetValueOrDefault("VerbosityLevel", ApiInfo.IsPackagedRelease ? 4 : 2);
+            // Warning everywhere by default. Debug (4) for every non-Store build filled the 100 MB
+            // log and rotated it within minutes, at a steady disk and CPU cost; Diagnostics can
+            // still raise it when a log is actually wanted.
+            get => _verbosityLevel ??= _local.GetValueOrDefault("VerbosityLevel", 2);
             set => _local.AddOrUpdateValue(ref _verbosityLevel, "VerbosityLevel", value);
         }
 
@@ -118,6 +121,15 @@ namespace Telegram.Services
         }
 
         private static bool? _isAdaptiveWideEnabled;
+        // Opening and scrolling a chat no longer marks it read for the other side; see
+        // ClientService.ViewMessages. Needs no Premium: it is the client choosing not to report.
+        private static bool? _isGhostReadEnabled;
+        public static bool IsGhostReadEnabled
+        {
+            get => _isGhostReadEnabled ??= _local.GetValueOrDefault("IsGhostReadEnabled", false);
+            set => _local.AddOrUpdateValue(ref _isGhostReadEnabled, "IsGhostReadEnabled", value);
+        }
+
         public static bool IsAdaptiveWideEnabled
         {
             get => _isAdaptiveWideEnabled ??= _local.GetValueOrDefault("IsAdaptiveWideEnabled", false);

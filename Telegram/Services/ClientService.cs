@@ -76,6 +76,24 @@ namespace Telegram.Services
 
         void ViewMessages(long chatId, MessageTopic topicId, Vector<long> messageIds, MessageSource source, bool forceRead);
 
+        /// <summary>
+        /// Marks a chat as opened without reading: until <see cref="EndOpenWithoutReading"/>,
+        /// nothing in it is reported viewed, so neither side sees it read.
+        /// </summary>
+        void OpenWithoutReading(long chatId);
+
+        /// <param name="resumable">Taken up again if the chat is gone back to, see
+        /// <see cref="ResumeOpenWithoutReading"/>.</param>
+        void EndOpenWithoutReading(long chatId, bool resumable = false);
+
+        /// <summary>
+        /// Whether a chat that was open without reading is being gone back to, and so should be
+        /// again. Anything else than going back to it forgets it.
+        /// </summary>
+        bool ResumeOpenWithoutReading(long chatId, bool back);
+
+        bool IsOpenWithoutReading(long chatId);
+
         Task<Object> GetStarTransactionsAsync(MessageSender ownerId, string subscriptionId, TransactionDirection direction, string offset, int limit);
 
         Task<Object> GetTonTransactionsAsync(TransactionDirection direction, string offset, int limit);
@@ -502,8 +520,81 @@ namespace Telegram.Services
             Initialize(online);
         }
 
+        private bool IsChannel(long chatId)
+        {
+            return TryGetChat(chatId, out Chat chat) && chat.Type is ChatTypeSupergroup { IsChannel: true };
+        }
+
+        // Counted, not a set: the same chat can be reopened without reading while the view that
+        // opened it the first time is still on its way out, and that one ending must not end the
+        // new one.
+        private readonly Dictionary<long, int> _openWithoutReading = new();
+
+        public void OpenWithoutReading(long chatId)
+        {
+            lock (_openWithoutReading)
+            {
+                _openWithoutReading[chatId] = _openWithoutReading.GetValueOrDefault(chatId) + 1;
+            }
+        }
+
+        // Chats left without reading, for going back to.
+        private readonly HashSet<long> _resumeWithoutReading = new();
+
+        public bool ResumeOpenWithoutReading(long chatId, bool back)
+        {
+            lock (_openWithoutReading)
+            {
+                return _resumeWithoutReading.Remove(chatId) && back;
+            }
+        }
+
+        public void EndOpenWithoutReading(long chatId, bool resumable = false)
+        {
+            lock (_openWithoutReading)
+            {
+                if (resumable)
+                {
+                    _resumeWithoutReading.Add(chatId);
+                }
+
+                if (_openWithoutReading.TryGetValue(chatId, out var count) && count > 1)
+                {
+                    _openWithoutReading[chatId] = count - 1;
+                }
+                else
+                {
+                    _openWithoutReading.Remove(chatId);
+                }
+            }
+        }
+
+        public bool IsOpenWithoutReading(long chatId)
+        {
+            lock (_openWithoutReading)
+            {
+                return _openWithoutReading.ContainsKey(chatId);
+            }
+        }
+
         public void ViewMessages(long chatId, MessageTopic topicId, Vector<long> messageIds, MessageSource source, bool forceRead)
         {
+            // Read without a read receipt. TDLib only marks messages read when the client reports
+            // them viewed, so the passive report scrolling a chat makes is simply not sent; an
+            // explicit "mark as read" comes with forceRead and still goes through. Channels are
+            // left alone: nobody sees who read a post, and skipping would only stop view counts.
+            if (!forceRead && AppSettings.IsGhostReadEnabled && !IsChannel(chatId))
+            {
+                return;
+            }
+
+            // A chat opened without reading reports nothing at all, forced or not, channels too:
+            // that is the whole point of opening it that way.
+            if (IsOpenWithoutReading(chatId))
+            {
+                return;
+            }
+
             Send(new ViewMessages(chatId, messageIds, source, forceRead));
 
             if (source is MessageSourceForumTopicHistory && topicId is MessageTopicForum forumTopic && _forums.TryGetValue(chatId, out ForumTopicService manager))
@@ -619,7 +710,9 @@ namespace Telegram.Services
         {
             TdThroughput.Enabled = AppSettings.Diagnostics.MeasureDeserialization;
 
-            Client.Execute(new SetLogStream(new LogStreamFile(System.IO.Path.Combine(AppPaths.LocalPath, "tdlib_log.txt"), 100 * 1024 * 1024, false)));
+            // TDLib keeps one rotated copy beside the file, so this is twice the cap on disk. A
+            // Warning-level log stays far under it; a Debug one wraps quickly at either size.
+            Client.Execute(new SetLogStream(new LogStreamFile(System.IO.Path.Combine(AppPaths.LocalPath, "tdlib_log.txt"), 10 * 1024 * 1024, false)));
             Client.Execute(new SetLogVerbosityLevel(AppSettings.VerbosityLevel));
 
             var tags = Client.Execute(new GetLogTags()) as LogTags;
@@ -671,6 +764,22 @@ namespace Telegram.Services
         /// wasteful rather than wrong, and the alternative - touching every file as it is opened -
         /// costs a write per animation load.
         /// </remarks>
+        private const long MaxStickerFrameCacheSize = 256L * 1024 * 1024;
+
+        private static bool TryDelete(System.IO.FileInfo file)
+        {
+            try
+            {
+                file.Delete();
+                return true;
+            }
+            catch
+            {
+                // In use, or gone since the scan. Either way it is not ours to insist.
+                return false;
+            }
+        }
+
         private void FlushStickerCache()
         {
             var path = System.IO.Path.Combine(AppPaths.LocalPath, $"{_session.Id}", "stickers");
@@ -684,6 +793,8 @@ namespace Telegram.Services
                 }
 
                 var expiration = DateTime.Now.AddDays(-3);
+                var frames = new List<System.IO.FileInfo>();
+                long framesSize = 0;
 
                 // Enumerated as FileInfo rather than paths: the scan already carries the
                 // timestamps, where File.GetLastAccessTime on each name is a separate stat, and
@@ -702,13 +813,32 @@ namespace Telegram.Services
 
                     if (expired)
                     {
-                        try
+                        TryDelete(file);
+                    }
+                    else if (file.Extension == ".tgfc")
+                    {
+                        frames.Add(file);
+                        framesSize += file.Length;
+                    }
+                }
+
+                // The access time above is not reliably kept by Windows, so age alone let the
+                // frame cache grow without bound - hundreds of MB within days. Past the cap the
+                // oldest frames go first; they are rebuilt from the sticker itself when shown.
+                if (framesSize > MaxStickerFrameCacheSize)
+                {
+                    frames.Sort((x, y) => x.LastWriteTimeUtc.CompareTo(y.LastWriteTimeUtc));
+
+                    foreach (var file in frames)
+                    {
+                        if (framesSize <= MaxStickerFrameCacheSize * 3 / 4)
                         {
-                            file.Delete();
+                            break;
                         }
-                        catch
+
+                        if (TryDelete(file))
                         {
-                            // In use, or gone since the scan. Either way it is not ours to insist.
+                            framesSize -= file.Length;
                         }
                     }
                 }

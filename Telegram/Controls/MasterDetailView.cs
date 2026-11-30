@@ -13,9 +13,11 @@ using System.Numerics;
 using Telegram.Common;
 using Telegram.Composition;
 using Telegram.Controls.Chats;
+using Telegram.Controls.Media;
 using Telegram.Navigation;
 using Telegram.Navigation.Services;
 using Telegram.Services;
+using Telegram.Services.Settings;
 using Telegram.Services.Updates;
 using Telegram.Td.Api;
 using Telegram.Views;
@@ -81,6 +83,10 @@ namespace Telegram.Controls
             DefaultStyleKey = typeof(MasterDetailView);
 
             Loaded += OnLoaded;
+            Unloaded += OnUnloaded;
+
+            // The glass is tinted for the theme it was made in.
+            ActualThemeChanged += (s, e) => UpdateHeaderMaterial();
         }
 
         #region Initialize
@@ -237,6 +243,16 @@ namespace Telegram.Controls
             {
                 OnViewStateChanged();
             }
+
+            // -= first: Loaded comes again when the view is re-parented.
+            Services.Settings.AppearanceSettings.GlassHeaderChanged -= OnGlassHeaderChanged;
+            Services.Settings.AppearanceSettings.GlassHeaderChanged += OnGlassHeaderChanged;
+            UpdateHeaderMaterial();
+        }
+
+        private void OnUnloaded(object sender, RoutedEventArgs e)
+        {
+            Services.Settings.AppearanceSettings.GlassHeaderChanged -= OnGlassHeaderChanged;
         }
 
         private void UpdateMasterVisibility()
@@ -453,12 +469,19 @@ namespace Telegram.Controls
 
             ElementCompositionPreview.SetIsTranslationEnabled(DetailAction, true);
             ElementCompositionPreview.SetIsTranslationEnabled(BackButton, true);
+            ElementCompositionPreview.SetIsTranslationEnabled(DetailHeaderPresenter, true);
 
             var detailVisual = ElementComposition.GetElementVisual(DetailPresenter);
             detailVisual.Clip = detailVisual.Compositor.CreateInsetClip();
 
             var detailVisual2 = ElementComposition.GetElementVisual(DetailHeaderPresenter2);
             detailVisual2.Clip = detailVisual.Compositor.CreateInsetClip();
+
+            _headerBackground = DetailHeaderBackground.Background;
+            _headerBorderBrush = DetailHeaderBackground.BorderBrush;
+            _headerBorder = DetailHeaderBackground.BorderThickness;
+            _headerHeight = DetailHeaderBackground.Height;
+            UpdateHeaderMaterial();
 
             var visual1 = ElementComposition.GetElementVisual(DetailHeaderBackground);
             var visual2 = ElementComposition.GetElementVisual(DetailHeaderPresenter);
@@ -700,6 +723,142 @@ namespace Telegram.Controls
             OnViewStateChanged();
         }
 
+        #region Glass header
+
+        // The header as the template has it, which is what turning the glass off puts back.
+        private Brush _headerBackground;
+        private Brush _headerBorderBrush;
+        private Thickness _headerBorder;
+        private double _headerHeight;
+
+        private void OnGlassHeaderChanged(object sender, EventArgs args)
+        {
+            this.BeginOnUIThread(UpdateHeaderMaterial);
+        }
+
+        private void UpdateHeaderMaterial()
+        {
+            if (DetailHeaderBackground == null)
+            {
+                return;
+            }
+
+            var style = AppSettings.Appearance.HeaderStyle;
+            ApplyHeaderStyle(DetailHeaderBackground, style, AppSettings.Appearance.HeaderGlass, ActualTheme, _headerBackground, _headerBorderBrush, _headerBorder, _headerHeight);
+
+            if (_properties != null)
+            {
+                InsertHeaderShifts(_properties, style);
+            }
+        }
+
+        private const float TitleMinScale = 0.583f;
+        private const float GlassTitleMinScale = 0.75f;
+
+        /// <summary>
+        /// Where the collapsed header's contents sit, per style. The original bar was laid out
+        /// for a title shrunk to 0.583, centred on the back button at 24; the glass styles keep
+        /// the title larger, which pushes its middle down by about six, and the capsule's own
+        /// middle is lower still, at 28, being inset from the top. So the title is moved up to
+        /// the line, and the buttons down to the capsule's middle - once the page is scrolled,
+        /// in step with the shrinking.
+        /// </summary>
+        private static void InsertHeaderShifts(CompositionPropertySet properties, HeaderStyle style)
+        {
+            properties.InsertScalar("MinScale", style == HeaderStyle.Original ? TitleMinScale : GlassTitleMinScale);
+            properties.InsertScalar("TitleShift", style switch
+            {
+                HeaderStyle.Glass => -6,
+                HeaderStyle.Capsule => -2,
+                _ => 0
+            });
+            properties.InsertScalar("ButtonShift", style == HeaderStyle.Capsule ? 4 : 0);
+        }
+
+        /// <summary>
+        /// Puts a header shape and its glass on a header background. Shared with the appearance
+        /// page's playground, so that it shows exactly what the pages get.
+        /// </summary>
+        public static void ApplyHeaderStyle(Border header, HeaderStyle style, GlassKind kind, ElementTheme theme, Brush original, Brush originalBorderBrush, Thickness originalBorder, double height)
+        {
+            // The template's own values follow the theme; set from here they would not, so a
+            // header that was never restyled is left as it is.
+            if (style == HeaderStyle.Original && !_restyled.TryGetValue(header, out _))
+            {
+                return;
+            }
+
+            if (style == HeaderStyle.Original)
+            {
+                _restyled.Remove(header);
+            }
+            else
+            {
+                _restyled.AddOrUpdate(header, null);
+            }
+
+            // Only the capsule is drawn by SmoothGlass; any other shape takes it off again.
+            if (style != HeaderStyle.Capsule)
+            {
+                SmoothGlass.Detach(header);
+            }
+
+            switch (style)
+            {
+                case HeaderStyle.Glass:
+                    // Taller than the bar, so that the fade happens below the title rather than
+                    // through it, and no hairline: the edge is the gradient.
+                    header.Background = CreateGlassHeaderBrush(kind, theme);
+                    header.BorderThickness = new Thickness(0);
+                    header.CornerRadius = default;
+                    header.Margin = default;
+                    header.Height = height + 24;
+                    break;
+
+                case HeaderStyle.Capsule:
+                    // Floating, rounded and inset like the settings cards. Drawn by SmoothGlass
+                    // rather than as the background and border: XAML cuts a composition
+                    // background to rounded corners without smoothing them.
+                    header.Background = null;
+                    header.BorderThickness = new Thickness(0);
+                    header.CornerRadius = new CornerRadius(AppSettings.Appearance.GetRadius(RadiusTree.PageHeaders));
+                    header.Margin = new Thickness(12, 6, 12, 0);
+                    header.Height = height - 4;
+                    SmoothGlass.Attach(header, kind == GlassKind.Original ? GlassKind.Clear : kind, theme != ElementTheme.Light, rim: AppSettings.Appearance.RimOnPanels);
+                    break;
+
+                default:
+                    header.Background = original;
+                    header.BorderBrush = originalBorderBrush;
+                    header.BorderThickness = originalBorder;
+                    header.CornerRadius = default;
+                    header.Margin = default;
+                    header.Height = height;
+                    break;
+            }
+        }
+
+        private static readonly System.Runtime.CompilerServices.ConditionalWeakTable<Border, object> _restyled = new();
+
+        /// <summary>
+        /// Glass that blurs what scrolls beneath the header, strongly enough to read the title
+        /// over, and fades out below the title, so content slides into the glass instead of under
+        /// a bar. The original kind keeps the faint tint this had before the kinds existed: the
+        /// window is glass already, and a darker band is what it replaces.
+        /// </summary>
+        public static Brush CreateGlassHeaderBrush(GlassKind kind, ElementTheme theme)
+        {
+            var spec = Glass.Resolve(kind, theme != ElementTheme.Light);
+            var tint = spec.Tint ?? (theme == ElementTheme.Light
+                ? Windows.UI.Color.FromArgb(0x18, 0xF3, 0xF3, 0xF3)
+                : Windows.UI.Color.FromArgb(0x14, 0x20, 0x20, 0x20));
+
+            var blur = spec.IsOriginal ? 32 : Glass.ScaleBlur(spec.Blur);
+            return new FadingGlassBrush { TintColor = tint, BlurAmount = blur, SolidUntil = 0.6 };
+        }
+
+        #endregion
+
         private bool _showDetailHeader = true;
         private bool _showDetailHeaderBackground = true;
 
@@ -742,10 +901,13 @@ namespace Telegram.Controls
 
             _properties = visual1.Compositor.CreatePropertySet();
             _properties.InsertVector3("Translation", new Vector3(0, 32, 0));
+            InsertHeaderShifts(_properties, AppSettings.Appearance.HeaderStyle);
 
             var properties = _properties;
 
-            var expOut = "clamp(1 - ((-scrollViewer.Translation.Y / 32) * 0.417), 0.583, 1)";
+            // How small the title gets once the page is scrolled: the original header shrinks it to
+            // 14pt, the glass one keeps it larger - see MinScale.
+            var expOut = "clamp(1 - ((-scrollViewer.Translation.Y / 32) * (1 - scrollViewer.MinScale)), scrollViewer.MinScale, 1)";
             var slideOut = visual1.Compositor.CreateExpressionAnimation($"vector3({expOut}, {expOut}, 1)");
             slideOut.SetReferenceParameter("scrollViewer", properties);
 
@@ -753,19 +915,28 @@ namespace Telegram.Controls
             var slideOut2 = visual1.Compositor.CreateExpressionAnimation($"vector3({expOut2}, {expOut2}, 1)");
             slideOut2.SetReferenceParameter("scrollViewer", properties);
 
-            var expOut3 = "-clamp(((-scrollViewer.Translation.Y / 32) * 16), 0, 16)";
+            var expOut3 = "-clamp(((-scrollViewer.Translation.Y / 32) * 16), 0, 16) + clamp(-scrollViewer.Translation.Y / 32, 0, 1) * scrollViewer.ButtonShift";
             var slideOut3 = visual1.Compositor.CreateExpressionAnimation(expOut3);
             slideOut3.SetReferenceParameter("scrollViewer", properties);
+
+            var titleShift = visual1.Compositor.CreateExpressionAnimation("clamp(-scrollViewer.Translation.Y / 32, 0, 1) * scrollViewer.TitleShift");
+            titleShift.SetReferenceParameter("scrollViewer", properties);
 
             var expIn = "clamp(1.357 - ((-scrollViewer.Translation.Y / 32) * 0.357), 1, 1.357)";
             var slideIn = visual1.Compositor.CreateExpressionAnimation($"vector3({expIn}, {expIn}, 1)");
             slideIn.SetReferenceParameter("scrollViewer", properties);
+
+            // From the top centre rather than the corner, so that an inset capsule grows into
+            // place instead of sliding in from the left.
+            var centre = visual1.Compositor.CreateExpressionAnimation("vector3(this.Target.Size.X / 2, 0, 0)");
+            visual1.StartAnimation("CenterPoint", centre);
 
             visual1.StartAnimation("Scale", slideIn);
             visual2.StartAnimation("Scale", slideOut);
             visual4.StartAnimation("Scale", slideOut2);
             visual3.StartAnimation("Translation.Y", slideOut3);
             visual4.StartAnimation("Translation.Y", slideOut3);
+            visual2.StartAnimation("Translation.Y", titleShift);
 
             var fadeIn = visual1.Compositor.CreateExpressionAnimation("scrollViewer.Translation.Y < -16 ? -(scrollViewer.Translation.Y + 16) / 16 : 0");
             fadeIn.SetReferenceParameter("scrollViewer", properties);

@@ -1,0 +1,21 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!-- The GlassHub bridge's rules (Telegram\Host\GlassHubSync.cs, linked from the app) against the
+       test vectors they share with the DiscordGlass plugin: `dotnet run -c Release`. Plain
+       net10.0, no packages and not in any solution - the app's build never sees it. -->
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net10.0</TargetFramework>
+    <LangVersion>latest</LangVersion>
+    <Nullable>disable</Nullable>
+    <ImplicitUsings>disable</ImplicitUsings>
+    <InvariantGlobalization>true</InvariantGlobalization>
+    <IsPackable>false</IsPackable>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <Compile Include="..\Telegram\Host\GlassHubSync.cs" Link="GlassHubSync.cs" />
+    <None Include="hubsync.vectors.json" CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
+
+</Project>

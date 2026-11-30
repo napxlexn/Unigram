@@ -90,6 +90,25 @@ namespace Telegram.Host
         public int cxLeftWidth, cxRightWidth, cyTopHeight, cyBottomHeight;
     }
 
+    // Undocumented, but stable since Windows 10 1507: ACCENT_POLICY and the attribute block that
+    // carries it to SetWindowCompositionAttribute.
+    [StructLayout(LayoutKind.Sequential)]
+    internal struct ACCENT_POLICY
+    {
+        public int AccentState;
+        public int AccentFlags;
+        public uint GradientColor;
+        public int AnimationId;
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    internal struct WINDOWCOMPOSITIONATTRIBDATA
+    {
+        public int Attrib;
+        public IntPtr Data;
+        public int SizeOfData;
+    }
+
     // DISPATCHERQUEUE_THREAD_TYPE / _APARTMENTTYPE, from dispatcherqueue.h.
     [StructLayout(LayoutKind.Sequential)]
     internal struct DispatcherQueueOptions
@@ -117,6 +136,10 @@ namespace Telegram.Host
         public const uint WM_DPICHANGED = 0x02E0;
 
         public const int WA_INACTIVE = 0;
+        public const uint WM_MOUSEACTIVATE = 0x0021;
+        public const int MA_NOACTIVATE = 3;
+        public const int SW_SHOWNOACTIVATE = 4;
+        public const uint WS_EX_NOACTIVATE = 0x08000000;
         public const uint WM_NCCALCSIZE = 0x0083;
         public const uint WM_NCHITTEST = 0x0084;
         public const uint WM_NCLBUTTONDOWN = 0x00A1;
@@ -185,6 +208,8 @@ namespace Telegram.Host
         // dwmapi.h. 38 is the documented 22H2+ attribute; 1029 is the undocumented one that
         // shipped first in 22000 and is the only way to get Mica on the original Windows 11.
         public const int DWMWA_USE_IMMERSIVE_DARK_MODE = 20;
+        public const int DWMWA_WINDOW_CORNER_PREFERENCE = 33;
+        public const int DWMWA_BORDER_COLOR = 34;
         public const int DWMWA_SYSTEMBACKDROP_TYPE = 38;
         public const int DWMWA_MICA_EFFECT = 1029;
 
@@ -218,21 +243,99 @@ namespace Telegram.Host
             return DwmSetWindowAttribute(hwnd, DWMWA_USE_IMMERSIVE_DARK_MODE, ref value, sizeof(int)) >= 0;
         }
 
+        /// <summary>
+        /// DWM_WINDOW_CORNER_PREFERENCE: 0 the system's, 1 square, 2 rounded, 3 small. Windows 11 only;
+        /// older builds refuse it, which is the same as leaving it alone.
+        /// </summary>
+        public static bool SetCornerPreference(IntPtr hwnd, int preference)
+        {
+            return hwnd != IntPtr.Zero && DwmSetWindowAttribute(hwnd, DWMWA_WINDOW_CORNER_PREFERENCE, ref preference, sizeof(int)) >= 0;
+        }
+
+        /// <summary>
+        /// The one-pixel border Windows 11 draws around a window: a COLORREF, 0xFFFFFFFE for none
+        /// (DWMWA_COLOR_NONE - seamless, as AI Limits has it) or 0xFFFFFFFF for the system's.
+        /// </summary>
+        public static bool SetBorderColor(IntPtr hwnd, uint color)
+        {
+            var value = unchecked((int)color);
+            return hwnd != IntPtr.Zero && DwmSetWindowAttribute(hwnd, DWMWA_BORDER_COLOR, ref value, sizeof(int)) >= 0;
+        }
+
         public static bool SetBackdrop(IntPtr hwnd, bool enabled)
         {
-            if (hwnd == IntPtr.Zero || !IsBackdropSupported)
+            return SetBackdrop(hwnd, enabled ? DWMSBT_MAINWINDOW : DWMSBT_NONE);
+        }
+
+        /// <summary>
+        /// Mica Alt and Acrylic only exist as DWMWA_SYSTEMBACKDROP_TYPE values, so before 22621
+        /// they are refused rather than quietly turned into Mica.
+        /// </summary>
+        public static bool IsBackdropTypeSupported(int type) => type switch
+        {
+            DWMSBT_NONE => true,
+            DWMSBT_MAINWINDOW => IsBackdropSupported,
+            _ => Environment.OSVersion.Version.Build >= 22621
+        };
+
+        public static bool SetBackdrop(IntPtr hwnd, int type)
+        {
+            if (hwnd == IntPtr.Zero || !IsBackdropSupported || !IsBackdropTypeSupported(type))
             {
                 return false;
             }
 
             if (Environment.OSVersion.Version.Build >= 22621)
             {
-                var backdrop = enabled ? DWMSBT_MAINWINDOW : DWMSBT_NONE;
-                return DwmSetWindowAttribute(hwnd, DWMWA_SYSTEMBACKDROP_TYPE, ref backdrop, sizeof(int)) >= 0;
+                return DwmSetWindowAttribute(hwnd, DWMWA_SYSTEMBACKDROP_TYPE, ref type, sizeof(int)) >= 0;
             }
 
-            var legacy = enabled ? 1 : 0;
+            var legacy = type == DWMSBT_MAINWINDOW ? 1 : 0;
             return DwmSetWindowAttribute(hwnd, DWMWA_MICA_EFFECT, ref legacy, sizeof(int)) >= 0;
+        }
+
+        // SetWindowCompositionAttribute. BLURBEHIND (3) rather than ACRYLICBLURBEHIND (4): the
+        // acrylic accent drops its blur on a drag or a monitor change and leaves a flat tint.
+        public const int WCA_ACCENT_POLICY = 19;
+        public const int ACCENT_DISABLED = 0;
+        public const int ACCENT_ENABLE_BLURBEHIND = 3;
+
+        /// <summary>
+        /// A live blur of whatever is behind the window, not just the wallpaper. Turned off and on
+        /// again every time, because that is what makes DWM restart a blur that got stuck.
+        /// <paramref name="tint"/> is AABBGGRR.
+        /// </summary>
+        public static unsafe bool SetBlurBehind(IntPtr hwnd, bool enabled, uint tint)
+        {
+            if (hwnd == IntPtr.Zero)
+            {
+                return false;
+            }
+
+            static bool Apply(IntPtr hwnd, int state, uint color)
+            {
+                var accent = new ACCENT_POLICY
+                {
+                    AccentState = state,
+                    // No flags: with 2 (draw the gradient colour) Windows 11 paints the tint
+                    // opaque and the blur never shows. The tint layer on the presenter does that
+                    // job instead, at the user's opacity.
+                    AccentFlags = 0,
+                    GradientColor = color
+                };
+
+                var data = new WINDOWCOMPOSITIONATTRIBDATA
+                {
+                    Attrib = WCA_ACCENT_POLICY,
+                    Data = (IntPtr)(&accent),
+                    SizeOfData = sizeof(ACCENT_POLICY)
+                };
+
+                return SetWindowCompositionAttribute(hwnd, ref data);
+            }
+
+            var disabled = Apply(hwnd, ACCENT_DISABLED, 0);
+            return enabled ? Apply(hwnd, ACCENT_ENABLE_BLURBEHIND, tint) : disabled;
         }
 
         public const uint WS_OVERLAPPEDWINDOW = 0x00CF0000;
@@ -254,8 +357,10 @@ namespace Telegram.Host
         public const uint MONITOR_DEFAULTTONULL = 0;
         public const uint MONITOR_DEFAULTTONEAREST = 2;
 
+        public const uint WM_ENTERSIZEMOVE = 0x0231;
         public const uint WM_EXITSIZEMOVE = 0x0232;
         public const uint WM_ENDSESSION = 0x0016;
+        public const uint WM_TIMER = 0x0113;
 
         // TRACKMOUSEEVENT flags. NONCLIENT is the one that matters here: the drag bar answers the
         // hit test with caption codes, so its mouse messages are all non-client ones.
@@ -447,6 +552,13 @@ namespace Telegram.Host
         public static partial bool IsIconic(IntPtr hWnd);
 
         [LibraryImport("user32.dll")]
+        public static partial nuint SetTimer(IntPtr hWnd, nuint nIDEvent, uint uElapse, IntPtr lpTimerFunc);
+
+        [LibraryImport("user32.dll")]
+        [return: MarshalAs(UnmanagedType.Bool)]
+        public static partial bool KillTimer(IntPtr hWnd, nuint uIDEvent);
+
+        [LibraryImport("user32.dll")]
         [return: MarshalAs(UnmanagedType.Bool)]
         public static partial bool IsWindowVisible(IntPtr hWnd);
 
@@ -462,6 +574,10 @@ namespace Telegram.Host
 
         [LibraryImport("dwmapi.dll")]
         public static partial int DwmExtendFrameIntoClientArea(IntPtr hWnd, ref MARGINS margins);
+
+        [LibraryImport("user32.dll")]
+        [return: MarshalAs(UnmanagedType.Bool)]
+        public static partial bool SetWindowCompositionAttribute(IntPtr hWnd, ref WINDOWCOMPOSITIONATTRIBDATA data);
 
         [LibraryImport("coremessaging.dll", EntryPoint = "CreateDispatcherQueueController")]
         public static partial int CreateDispatcherQueueController(DispatcherQueueOptions options, out IntPtr controller);

@@ -2393,6 +2393,7 @@
                             </Grid.RowDefinitions>
                             <Border x:Name="MaterialPart"
                                     Background="{ThemeResource LayerFillColorDefaultBrush}"
+                                    common:Theme.IsSurface="True"
                                     CornerRadius="{TemplateBinding CornerRadius}"
                                     Grid.RowSpan="3" />
 
@@ -2562,7 +2563,7 @@
         <Setter Property="FontFamily"
                 Value="{StaticResource SymbolThemeFontFamily}" />
         <Setter Property="CornerRadius"
-                Value="4" />
+                Value="{ThemeResource ListItemCornerRadius}" />
         <Setter Property="Padding"
                 Value="4,2,4,2" />
         <Setter Property="UseSystemFocusVisuals"
@@ -3084,6 +3085,20 @@
                                                  IsTabStop="False"
                                                  Margin="0,1,8,2"
                                                  Grid.Column="1" />
+
+                        <!-- The lamp glow, drawn over both columns so it takes no room: clear unless the reaction style asks for it.
+                             Also the host of the phosphor glow of the emoji and the count, which it lies over without containing. -->
+                        <Border x:Name="GlowHost"
+                                Background="{ThemeResource MessageReactionGlowBrush}"
+                                CornerRadius="{TemplateBinding CornerRadius}"
+                                IsHitTestVisible="False"
+                                Grid.ColumnSpan="2" />
+
+                        <!-- The glass rim, drawn by SmoothGlass as the bubbles' is: its style, smoothing, light, animation and hover. -->
+                        <Border x:Name="RimHost"
+                                CornerRadius="{TemplateBinding CornerRadius}"
+                                IsHitTestVisible="False"
+                                Grid.ColumnSpan="2" />
 
                         <local:RecentUserHeads x:Name="RecentChoosers"
                                                x:Load="False"
@@ -4430,7 +4445,7 @@
         <Setter Property="FocusVisualMargin"
                 Value="0" />
         <Setter Property="CornerRadius"
-                Value="4" />
+                Value="{ThemeResource ListItemCornerRadius}" />
         <Setter Property="BorderThickness"
                 Value="1" />
         <Setter Property="BorderBrush"
@@ -7072,7 +7087,7 @@
         <Setter Property="Foreground"
                 Value="{ThemeResource ButtonForeground}" />
         <Setter Property="Background"
-                Value="{ThemeResource PageSubHeaderBackgroundBrush2}" />
+                Value="{ThemeResource ChatFooterGlassBrush}" />
         <Setter Property="Padding"
                 Value="0,0,0,2" />
         <Setter Property="HorizontalAlignment"
@@ -9657,7 +9672,7 @@
         <Setter Property="FocusVisualMargin"
                 Value="0" />
         <Setter Property="CornerRadius"
-                Value="4" />
+                Value="{ThemeResource ListItemCornerRadius}" />
         <Setter Property="Template">
             <Setter.Value>
                 <ControlTemplate TargetType="ListViewItem">
@@ -10168,7 +10183,7 @@
         <Setter Property="Margin"
                 Value="8,2,8,2" />
         <Setter Property="CornerRadius"
-                Value="4" />
+                Value="{ThemeResource ListItemCornerRadius}" />
     </Style>
 
     <Style TargetType="local:AnimatedTextBlock">

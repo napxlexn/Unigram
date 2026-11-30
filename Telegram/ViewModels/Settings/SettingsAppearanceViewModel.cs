@@ -586,6 +586,905 @@ namespace Telegram.ViewModels.Settings
             false
         };
 
+        #region Transparency
+
+        // The UWP host only has BackdropMaterial, which is Mica or nothing.
+        public List<SettingsOptionItem<WindowMaterial>> WindowMaterialOptions { get; } = WindowContext.SupportsWindowMaterials
+            ? new()
+            {
+                new SettingsOptionItem<WindowMaterial>(WindowMaterial.None, "Немає"),
+                new SettingsOptionItem<WindowMaterial>(WindowMaterial.Acrylic, "Акрил"),
+                new SettingsOptionItem<WindowMaterial>(WindowMaterial.BlurBehind, "Розмиття"),
+            }
+            : new()
+            {
+                new SettingsOptionItem<WindowMaterial>(WindowMaterial.None, "Немає"),
+                new SettingsOptionItem<WindowMaterial>(WindowMaterial.Mica, "Mica"),
+            };
+
+        /// <summary>
+        /// The glass settings changed outside the page (GlassHub): the controls show them again.
+        /// </summary>
+        public void RefreshExternal()
+        {
+            RaisePropertyChanged(nameof(BackgroundOpacity));
+            RaisePropertyChanged(nameof(WindowMaterialIndex));
+            RaiseRimChanged();
+            RaisePropertyChanged(nameof(IsGlassHubLinked));
+        }
+
+        #region GlassHub
+
+        /// <summary>
+        /// GlassHub takes the glass changes made here: the material, the background opacity and the
+        /// rim brightness. Only then is there a choice of where they go.
+        /// </summary>
+        public bool IsGlassHubLinked => AppearanceSettings.IsGlassHubLinked;
+
+        /// <summary>
+        /// On: a change is for Telegram on every monitor. Off: only for the monitor the window is on.
+        /// </summary>
+        public bool GlassHubAllMonitors
+        {
+            get => AppSettings.Appearance.GlassHubAllMonitors;
+            set
+            {
+                if (AppSettings.Appearance.GlassHubAllMonitors != value)
+                {
+                    AppSettings.Appearance.GlassHubAllMonitors = value;
+                    RaisePropertyChanged();
+                }
+            }
+        }
+
+        // The fork's own settings are written in Ukrainian. GlassHub is shared by the skins, which
+        // all speak Ukrainian and English, so this choice is in English too when Telegram is.
+        private static bool IsUkrainian => LocaleService.Current.Id == "uk";
+
+        public string GlassHubAllMonitorsText => IsUkrainian
+            ? "Для всіх моніторів"
+            : "For all monitors";
+
+        public string GlassHubFooter => IsUkrainian
+            ? "Матеріал вікна, непрозорість фону та яскравість обідка тут — із GlassHub, і змінені тут ідуть у GlassHub. Увімкнено — для Telegram на всіх моніторах; вимкнено — лише для монітора, на якому вікно. Власні налаштування Telegram збережено як були: вони повернуться, якщо GlassHub не стане."
+            : "Window material, background opacity and rim brightness here come from GlassHub, and changes made here go to GlassHub. On — for Telegram on every monitor; off — only for the monitor the window is on. Telegram's own settings are kept as they were and come back if GlassHub is gone.";
+
+        #endregion
+
+        public int WindowMaterialIndex
+        {
+            get => Math.Max(0, WindowMaterialOptions.FindIndex(x => x.Value == AppSettings.Appearance.WindowMaterial));
+            set
+            {
+                if (value >= 0 && value < WindowMaterialOptions.Count && AppSettings.Appearance.WindowMaterial != WindowMaterialOptions[value].Value)
+                {
+                    AppSettings.Appearance.WindowMaterial = WindowMaterialOptions[value].Value;
+                    AppearanceSettings.RaiseMaterialChanged();
+
+                    // Whether the page surfaces are transparent depends on the material being on.
+                    NightModeService.Current.Update(false, updateBackground: false);
+                    RaisePropertyChanged();
+                }
+            }
+        }
+
+        public double BackgroundOpacity
+        {
+            get => AppSettings.Appearance.BackgroundOpacity;
+            set
+            {
+                if (AppSettings.Appearance.BackgroundOpacity != (int)value)
+                {
+                    AppSettings.Appearance.BackgroundOpacity = (int)value;
+                    AppearanceSettings.RaiseBackgroundOpacityChanged();
+                    RaisePropertyChanged();
+
+                    // The window tint follows at once, through the event above. The surfaces and
+                    // the header bars are rewritten by a theme pass, which touches every brush of
+                    // every window, so a drag of the slider only triggers one once it settles.
+                    _backgroundOpacityDebouncer ??= new DebouncedProperty<int>(150, _ => NightModeService.Current.Update(false, updateBackground: false));
+                    _backgroundOpacityDebouncer.Set((int)value);
+                }
+            }
+        }
+
+        private DebouncedProperty<int> _backgroundOpacityDebouncer;
+
+        #region Message styles
+
+        #region Glass
+
+        /// <summary>
+        /// The one list every glass setting chooses from.
+        /// </summary>
+        public List<SettingsOptionItem<GlassKind>> GlassOptions { get; } = Glass.Options;
+
+        private int IndexOf(GlassKind kind) => Math.Max(0, GlassOptions.FindIndex(x => x.Value == kind));
+
+        private void SetGlass(int index, GlassKind current, Action<GlassKind> set, [System.Runtime.CompilerServices.CallerMemberName] string propertyName = null)
+        {
+            if (index >= 0 && index < GlassOptions.Count && current != GlassOptions[index].Value)
+            {
+                set(GlassOptions[index].Value);
+                ApplyGlass();
+                RaisePropertyChanged(propertyName);
+                RaisePropertyChanged(nameof(IsBubbleGlass));
+            }
+        }
+
+        public int PaneGlassIndex
+        {
+            get => IndexOf(AppSettings.Appearance.PaneGlass);
+            set => SetGlass(value, AppSettings.Appearance.PaneGlass, x => AppSettings.Appearance.PaneGlass = x);
+        }
+
+        public int HeaderGlassIndex
+        {
+            get => IndexOf(AppSettings.Appearance.HeaderGlass);
+            set => SetGlass(value, AppSettings.Appearance.HeaderGlass, x => AppSettings.Appearance.HeaderGlass = x);
+        }
+
+        public int ChatHeaderGlassIndex
+        {
+            get => IndexOf(AppSettings.Appearance.ChatHeaderGlass);
+            set => SetGlass(value, AppSettings.Appearance.ChatHeaderGlass, x => AppSettings.Appearance.ChatHeaderGlass = x);
+        }
+
+        #region Corner radius
+
+        private RadiusNodeViewModel _radiusMaster;
+        public RadiusNodeViewModel RadiusMaster => _radiusMaster ??= CreateRadiusTree();
+
+        private List<RadiusNodeViewModel> _radiusCategories;
+        public List<RadiusNodeViewModel> RadiusCategories
+        {
+            get
+            {
+                _ = RadiusMaster;
+                return _radiusCategories;
+            }
+        }
+
+        private RadiusNodeViewModel CreateRadiusTree()
+        {
+            var master = new RadiusNodeViewModel(this, RadiusTree.Master, "Загальне заокруглення", null);
+
+            _radiusCategories = new List<RadiusNodeViewModel>();
+
+            foreach (var (id, label, children) in RadiusTree.Categories)
+            {
+                var category = new RadiusNodeViewModel(this, id, label, master);
+
+                foreach (var (childId, childLabel) in children)
+                {
+                    category.Children.Add(new RadiusNodeViewModel(this, childId, childLabel, category));
+                }
+
+                master.Children.Add(category);
+                _radiusCategories.Add(category);
+            }
+
+            return master;
+        }
+
+        public bool RadiusSync
+        {
+            get => AppSettings.Appearance.RadiusSync;
+            set
+            {
+                if (AppSettings.Appearance.RadiusSync != value)
+                {
+                    AppSettings.Appearance.RadiusSync = value;
+                    RaisePropertyChanged();
+                }
+            }
+        }
+
+        /// <summary>
+        /// A slider moved. In sync, every radius takes the value: the master holds it and
+        /// nothing below keeps one of its own. Otherwise the radius keeps it as its own, and
+        /// what follows it - everything below it not set apart - follows.
+        /// </summary>
+        public void SetRadius(RadiusNodeViewModel node, int value)
+        {
+            if (AppSettings.Appearance.RadiusSync)
+            {
+                foreach (var id in RadiusTree.All())
+                {
+                    AppSettings.Appearance.SetRadius(id, -1);
+                }
+
+                AppSettings.Appearance.SetRadius(RadiusTree.Master, value);
+            }
+            else
+            {
+                AppSettings.Appearance.SetRadius(node.Id, value);
+            }
+
+            RadiusMaster.Refresh();
+            ApplyRadii();
+        }
+
+        /// <summary>
+        /// Lets every radius follow the master again.
+        /// </summary>
+        public void ResetRadii()
+        {
+            foreach (var id in RadiusTree.All())
+            {
+                if (id != RadiusTree.Master)
+                {
+                    AppSettings.Appearance.SetRadius(id, -1);
+                }
+            }
+
+            RadiusMaster.Refresh();
+            ApplyRadii();
+        }
+
+        private void ApplyRadii()
+        {
+            // The resources go with the theme, the headers, composer and reactions with the
+            // glass; once the slider settles.
+            _radiusDebouncer ??= new DebouncedProperty<int>(250, _ =>
+            {
+                NightModeService.Current.Update(false, updateBackground: false);
+                ApplyGlass();
+                ListRadius.Apply();
+                RaisePropertyChanged(nameof(RadiusMaster));
+            });
+            _radiusDebouncer.Set(Environment.TickCount);
+        }
+
+        #endregion
+
+        public double ThemeSaturation
+        {
+            get => AppSettings.Appearance.ThemeSaturation;
+            set
+            {
+                if (AppSettings.Appearance.ThemeSaturation != (int)value)
+                {
+                    AppSettings.Appearance.ThemeSaturation = (int)value;
+                    RaisePropertyChanged();
+
+                    // Every theme colour is written again, once the slider settles.
+                    _saturationDebouncer ??= new DebouncedProperty<int>(200, _ => NightModeService.Current.Update(false, updateBackground: false));
+                    _saturationDebouncer.Set((int)value);
+                }
+            }
+        }
+
+        private DebouncedProperty<int> _saturationDebouncer;
+
+        public double InputBlur
+        {
+            get => AppSettings.Appearance.InputBlur;
+            set => SetIntensity((int)value, AppSettings.Appearance.InputBlur, x => AppSettings.Appearance.InputBlur = x);
+        }
+
+        public double InputFadeHeight
+        {
+            get => AppSettings.Appearance.InputFadeHeight;
+            set => SetIntensity((int)value, AppSettings.Appearance.InputFadeHeight, x => AppSettings.Appearance.InputFadeHeight = x);
+        }
+
+        public bool IsInputFading => AppSettings.Appearance.InputStyle == InputStyle.Fading;
+
+        public double InputFill
+        {
+            get => AppSettings.Appearance.InputFill;
+            set => SetIntensity((int)value, AppSettings.Appearance.InputFill, x => AppSettings.Appearance.InputFill = x);
+        }
+
+        private DebouncedProperty<int> _radiusDebouncer;
+
+        public List<SettingsOptionItem<InputStyle>> InputStyleOptions { get; } = new()
+        {
+            new SettingsOptionItem<InputStyle>(InputStyle.Original, "Оригінал"),
+            new SettingsOptionItem<InputStyle>(InputStyle.Capsule, "Скляна капсула"),
+            new SettingsOptionItem<InputStyle>(InputStyle.Bar, "Скляна смуга"),
+            new SettingsOptionItem<InputStyle>(InputStyle.Fading, "Скло з переходом"),
+        };
+
+        public int InputStyleIndex
+        {
+            get => Math.Max(0, InputStyleOptions.FindIndex(x => x.Value == AppSettings.Appearance.InputStyle));
+            set
+            {
+                if (value >= 0 && value < InputStyleOptions.Count && AppSettings.Appearance.InputStyle != InputStyleOptions[value].Value)
+                {
+                    AppSettings.Appearance.InputStyle = InputStyleOptions[value].Value;
+                    ApplyGlass();
+                    RaisePropertyChanged();
+                    RaisePropertyChanged(nameof(IsInputGlass));
+                    RaisePropertyChanged(nameof(IsInputFading));
+                }
+            }
+        }
+
+        public bool IsInputGlass => AppSettings.Appearance.InputStyle != InputStyle.Original;
+
+        public int InputGlassIndex
+        {
+            get => IndexOf(AppSettings.Appearance.InputGlass);
+            set => SetGlass(value, AppSettings.Appearance.InputGlass, x => AppSettings.Appearance.InputGlass = x);
+        }
+
+        public int FieldGlassIndex
+        {
+            get => IndexOf(AppSettings.Appearance.FieldGlass);
+            set
+            {
+                if (value >= 0 && value < GlassOptions.Count && AppSettings.Appearance.FieldGlass != GlassOptions[value].Value)
+                {
+                    AppSettings.Appearance.FieldGlass = GlassOptions[value].Value;
+
+                    // The fields' brushes are the theme's: written again with it.
+                    NightModeService.Current.Update(false, updateBackground: false);
+                    RaisePropertyChanged();
+                }
+            }
+        }
+
+        public int FooterGlassIndex
+        {
+            get => IndexOf(AppSettings.Appearance.FooterGlass);
+            set => SetGlass(value, AppSettings.Appearance.FooterGlass, x => AppSettings.Appearance.FooterGlass = x);
+        }
+
+        public int BubbleGlassIndex
+        {
+            get => IndexOf(AppSettings.Appearance.BubbleGlass);
+            set => SetGlass(value, AppSettings.Appearance.BubbleGlass, x => AppSettings.Appearance.BubbleGlass = x);
+        }
+
+        public int ReactionGlassIndex
+        {
+            get => IndexOf(AppSettings.Appearance.ReactionGlass);
+            set => SetGlass(value, AppSettings.Appearance.ReactionGlass, x => AppSettings.Appearance.ReactionGlass = x);
+        }
+
+        public int ServiceGlassIndex
+        {
+            get => IndexOf(AppSettings.Appearance.ServiceGlass);
+            set => SetGlass(value, AppSettings.Appearance.ServiceGlass, x => AppSettings.Appearance.ServiceGlass = x);
+        }
+
+        public bool IsBubbleGlass => AppSettings.Appearance.BubbleGlass != GlassKind.Original;
+
+        public bool SeparateBubbleRim
+        {
+            get => AppSettings.Appearance.SeparateBubbleRim;
+            set
+            {
+                if (AppSettings.Appearance.SeparateBubbleRim != value)
+                {
+                    AppSettings.Appearance.SeparateBubbleRim = value;
+                    _rimTarget = value ? 1 : 0;
+
+                    ApplyGlass();
+                    RaisePropertyChanged();
+                    RaisePropertyChanged(nameof(RimTargetIndex));
+                    RaiseRimChanged();
+                }
+            }
+        }
+
+        public List<SettingsOptionItem<int>> RimTargetOptions { get; } = new()
+        {
+            new SettingsOptionItem<int>(0, "Шапки й панелі"),
+            new SettingsOptionItem<int>(1, "Повідомлення"),
+        };
+
+        private int _rimTarget = AppSettings.Appearance.SeparateBubbleRim ? 1 : 0;
+
+        /// <summary>
+        /// Whose rim the controls below edit, while the bubbles have one of their own.
+        /// </summary>
+        public int RimTargetIndex
+        {
+            get => _rimTarget;
+            set
+            {
+                if (value is 0 or 1 && _rimTarget != value)
+                {
+                    _rimTarget = value;
+                    RaisePropertyChanged();
+                    RaiseRimChanged();
+                }
+            }
+        }
+
+        private RimProfile EditedRim => _rimTarget == 1 && AppSettings.Appearance.SeparateBubbleRim
+            ? AppSettings.Appearance.BubbleRim
+            : AppSettings.Appearance.SharedRim;
+
+        private void RaiseRimChanged()
+        {
+            foreach (var name in new[]
+            {
+                nameof(RimStyleIndex), nameof(RimIntensity), nameof(RimColorIndex), nameof(IsRimCustom), nameof(RimCustomBrush),
+                nameof(RimLightIndex), nameof(RimAnimationIndex), nameof(RimAnimationIntensity), nameof(IsRimAnimated),
+                nameof(RimHoverIndex), nameof(RimHoverIntensity), nameof(IsRimHovered), nameof(RimSmoothingIndex), nameof(RimWidth)
+            })
+            {
+                RaisePropertyChanged(name);
+            }
+        }
+
+        public List<SettingsOptionItem<RimStyle>> RimStyleOptions { get; } = Glass.RimOptions;
+
+        public int RimStyleIndex
+        {
+            get => Math.Max(0, RimStyleOptions.FindIndex(x => x.Value == EditedRim.Style));
+            set
+            {
+                if (value >= 0 && value < RimStyleOptions.Count && EditedRim.Style != RimStyleOptions[value].Value)
+                {
+                    EditedRim.Style = RimStyleOptions[value].Value;
+                    ApplyGlass();
+                    RaisePropertyChanged();
+                }
+            }
+        }
+
+        public double RimIntensity
+        {
+            get => EditedRim.Intensity;
+            set => SetIntensity((int)value, EditedRim.Intensity, x => EditedRim.Intensity = x);
+        }
+
+        public List<SettingsOptionItem<RimColorMode>> RimColorOptions { get; } = Glass.RimColorOptions;
+
+        public int RimColorIndex
+        {
+            get => Math.Max(0, RimColorOptions.FindIndex(x => x.Value == EditedRim.ColorMode));
+            set
+            {
+                if (SetRimOption(RimColorOptions, value, EditedRim.ColorMode, x => EditedRim.ColorMode = x))
+                {
+                    RaisePropertyChanged(nameof(IsRimCustom));
+                }
+            }
+        }
+
+        public bool IsRimCustom => EditedRim.ColorMode == RimColorMode.Custom;
+
+        public Windows.UI.Xaml.Media.SolidColorBrush RimCustomBrush => new(EditedRim.CustomColor);
+
+        public List<SettingsOptionItem<RimLight>> RimLightOptions { get; } = Glass.RimLightOptions;
+
+        public int RimLightIndex
+        {
+            get => Math.Max(0, RimLightOptions.FindIndex(x => x.Value == EditedRim.Light));
+            set => SetRimOption(RimLightOptions, value, EditedRim.Light, x => EditedRim.Light = x);
+        }
+
+        public List<SettingsOptionItem<RimAnimation>> RimAnimationOptions { get; } = Glass.RimAnimationOptions;
+
+        public int RimAnimationIndex
+        {
+            get => Math.Max(0, RimAnimationOptions.FindIndex(x => x.Value == EditedRim.Animation));
+            set
+            {
+                if (SetRimOption(RimAnimationOptions, value, EditedRim.Animation, x => EditedRim.Animation = x))
+                {
+                    RaisePropertyChanged(nameof(IsRimAnimated));
+                }
+            }
+        }
+
+        public bool PreviewHaze
+        {
+            get => AppSettings.Appearance.PreviewHaze;
+            set
+            {
+                if (AppSettings.Appearance.PreviewHaze != value)
+                {
+                    AppSettings.Appearance.PreviewHaze = value;
+                    RaisePropertyChanged();
+                }
+            }
+        }
+
+        public List<SettingsOptionItem<RimSmoothing>> RimSmoothingOptions { get; } = Glass.RimSmoothingOptions;
+
+        public int RimSmoothingIndex
+        {
+            get => Math.Max(0, RimSmoothingOptions.FindIndex(x => x.Value == EditedRim.Smoothing));
+            set => SetRimOption(RimSmoothingOptions, value, EditedRim.Smoothing, x => EditedRim.Smoothing = x);
+        }
+
+        public List<SettingsOptionItem<RimHover>> RimHoverOptions { get; } = Glass.RimHoverOptions;
+
+        public int RimHoverIndex
+        {
+            get => Math.Max(0, RimHoverOptions.FindIndex(x => x.Value == EditedRim.Hover));
+            set
+            {
+                if (SetRimOption(RimHoverOptions, value, EditedRim.Hover, x => EditedRim.Hover = x))
+                {
+                    RaisePropertyChanged(nameof(IsRimHovered));
+                }
+            }
+        }
+
+        private bool SetRimOption<T>(List<SettingsOptionItem<T>> options, int value, T current, Action<T> set, [System.Runtime.CompilerServices.CallerMemberName] string propertyName = null)
+        {
+            if (value >= 0 && value < options.Count && !EqualityComparer<T>.Default.Equals(current, options[value].Value))
+            {
+                set(options[value].Value);
+                ApplyGlass();
+                RaisePropertyChanged(propertyName);
+                return true;
+            }
+
+            return false;
+        }
+
+        public double RimAnimationIntensity
+        {
+            get => EditedRim.AnimationIntensity;
+            set => SetIntensity((int)value, EditedRim.AnimationIntensity, x => EditedRim.AnimationIntensity = x);
+        }
+
+        public double RimHoverIntensity
+        {
+            get => EditedRim.HoverIntensity;
+            set => SetIntensity((int)value, EditedRim.HoverIntensity, x => EditedRim.HoverIntensity = x);
+        }
+
+        public bool IsRimAnimated => EditedRim.Animation != RimAnimation.None;
+
+        public bool IsRimHovered => EditedRim.Hover != RimHover.None;
+
+        public double RimWidth
+        {
+            get => EditedRim.Width;
+            set => SetIntensity((int)value, EditedRim.Width, x => EditedRim.Width = x);
+        }
+
+        public bool RimOnBubbles
+        {
+            get => AppSettings.Appearance.RimOnBubbles;
+            set => SetRimTarget(value, AppSettings.Appearance.RimOnBubbles, x => AppSettings.Appearance.RimOnBubbles = x);
+        }
+
+        public bool RimOnReactions
+        {
+            get => AppSettings.Appearance.RimOnReactions;
+            set => SetRimTarget(value, AppSettings.Appearance.RimOnReactions, x => AppSettings.Appearance.RimOnReactions = x);
+        }
+
+        public bool RimOnPanels
+        {
+            get => AppSettings.Appearance.RimOnPanels;
+            set => SetRimTarget(value, AppSettings.Appearance.RimOnPanels, x => AppSettings.Appearance.RimOnPanels = x);
+        }
+
+        private void SetRimTarget(bool value, bool current, Action<bool> set, [System.Runtime.CompilerServices.CallerMemberName] string propertyName = null)
+        {
+            if (value != current)
+            {
+                set(value);
+                ApplyGlass();
+                RaisePropertyChanged(propertyName);
+            }
+        }
+
+        public double BubbleGlowIntensity
+        {
+            get => AppSettings.Appearance.BubbleGlowIntensity;
+            set => SetIntensity((int)value, AppSettings.Appearance.BubbleGlowIntensity, x => AppSettings.Appearance.BubbleGlowIntensity = x);
+        }
+
+        public double ReactionGlowIntensity
+        {
+            get => AppSettings.Appearance.ReactionGlowIntensity;
+            set => SetIntensity((int)value, AppSettings.Appearance.ReactionGlowIntensity, x => AppSettings.Appearance.ReactionGlowIntensity = x);
+        }
+
+        public double RimGlowIntensity
+        {
+            get => AppSettings.Appearance.RimGlowIntensity;
+            set => SetIntensity((int)value, AppSettings.Appearance.RimGlowIntensity, x => AppSettings.Appearance.RimGlowIntensity = x);
+        }
+
+        public double GlowIntensity
+        {
+            get => AppSettings.Appearance.GlowIntensity;
+            set => SetIntensity((int)value, AppSettings.Appearance.GlowIntensity, x => AppSettings.Appearance.GlowIntensity = x);
+        }
+
+        public double ScanlineIntensity
+        {
+            get => AppSettings.Appearance.ScanlineIntensity;
+            set => SetIntensity((int)value, AppSettings.Appearance.ScanlineIntensity, x => AppSettings.Appearance.ScanlineIntensity = x);
+        }
+
+        public double BlurIntensity
+        {
+            get => AppSettings.Appearance.BlurIntensity;
+            set => SetIntensity((int)value, AppSettings.Appearance.BlurIntensity, x => AppSettings.Appearance.BlurIntensity = x);
+        }
+
+        // A slider reports every step of a drag; the glass is rebuilt once it settles.
+        private void SetIntensity(int value, int current, Action<int> set, [System.Runtime.CompilerServices.CallerMemberName] string propertyName = null)
+        {
+            if (value != current)
+            {
+                set(value);
+                RaisePropertyChanged(propertyName);
+
+                _glassDebouncer ??= new DebouncedProperty<int>(150, _ => ApplyGlass());
+                _glassDebouncer.Set(value);
+            }
+        }
+
+        private DebouncedProperty<int> _glassDebouncer;
+
+        /// <summary>
+        /// Everything that draws glass draws it again: the chat's colours and fills, the headers,
+        /// the footer, the side pane.
+        /// </summary>
+        internal static void ApplyGlass()
+        {
+            ApplyMessageStyle();
+            AppearanceSettings.RaiseGlassHeaderChanged();
+            AppearanceSettings.RaisePaneMaterialChanged();
+            AppearanceSettings.RaiseGlassChanged();
+        }
+
+        #endregion
+
+        public double BubbleOpacity
+        {
+            get => AppSettings.Appearance.BubbleOpacity;
+            set
+            {
+                if (AppSettings.Appearance.BubbleOpacity != (int)value)
+                {
+                    AppSettings.Appearance.BubbleOpacity = (int)value;
+                    RaisePropertyChanged();
+
+                    _bubbleOpacityDebouncer ??= new DebouncedProperty<int>(150, _ => ApplyMessageStyle());
+                    _bubbleOpacityDebouncer.Set((int)value);
+                }
+            }
+        }
+
+        private DebouncedProperty<int> _bubbleOpacityDebouncer;
+
+        public List<SettingsOptionItem<MessageTextStyle>> MessageTextStyleOptions { get; } = new()
+        {
+            new SettingsOptionItem<MessageTextStyle>(MessageTextStyle.Theme, "Як у темі"),
+            new SettingsOptionItem<MessageTextStyle>(MessageTextStyle.Brighter, "Яскравіший"),
+            new SettingsOptionItem<MessageTextStyle>(MessageTextStyle.Softer, "Приглушений"),
+        };
+
+        public int MessageTextStyleIndex
+        {
+            get => Math.Max(0, MessageTextStyleOptions.FindIndex(x => x.Value == AppSettings.Appearance.MessageTextStyle));
+            set
+            {
+                if (value >= 0 && value < MessageTextStyleOptions.Count && AppSettings.Appearance.MessageTextStyle != MessageTextStyleOptions[value].Value)
+                {
+                    AppSettings.Appearance.MessageTextStyle = MessageTextStyleOptions[value].Value;
+                    ApplyMessageStyle();
+                    RaisePropertyChanged();
+                }
+            }
+        }
+
+        // Colours repaint at once through the theme pass; fills that are not a colour - the blur,
+        // the rim - follow as bubbles are realized.
+        private static void ApplyMessageStyle()
+        {
+            MessageStyle.Invalidate();
+            NightModeService.Current.Update(false, updateBackground: false);
+            AppearanceSettings.RaiseMessageStyleChanged();
+        }
+
+        public bool UseCustomMessageColors
+        {
+            get => AppSettings.Appearance.UseCustomMessageColors;
+            set
+            {
+                if (AppSettings.Appearance.UseCustomMessageColors != value)
+                {
+                    AppSettings.Appearance.UseCustomMessageColors = value;
+                    ApplyMessageStyle();
+                    RaisePropertyChanged();
+                }
+            }
+        }
+
+        public Windows.UI.Xaml.Media.SolidColorBrush CustomIncomingBrush => new(AppSettings.Appearance.CustomIncomingColor);
+        public Windows.UI.Xaml.Media.SolidColorBrush CustomOutgoingBrush => new(AppSettings.Appearance.CustomOutgoingColor);
+        public Windows.UI.Xaml.Media.SolidColorBrush CustomIncomingTextBrush => new(AppSettings.Appearance.CustomIncomingTextColor);
+        public Windows.UI.Xaml.Media.SolidColorBrush CustomOutgoingTextBrush => new(AppSettings.Appearance.CustomOutgoingTextColor);
+        public Windows.UI.Xaml.Media.SolidColorBrush CustomReactionBrush => new(AppSettings.Appearance.CustomReactionColor);
+
+        /// <summary>
+        /// Sets one of the own message colours by the name of its setting. A colour picker
+        /// reports every step of a drag, so the repaint waits for it to settle.
+        /// </summary>
+        public void SetCustomColor(string name, Windows.UI.Color color)
+        {
+            switch (name)
+            {
+                case nameof(AppearanceSettings.CustomIncomingColor):
+                    AppSettings.Appearance.CustomIncomingColor = color;
+                    RaisePropertyChanged(nameof(CustomIncomingBrush));
+                    break;
+                case nameof(AppearanceSettings.CustomOutgoingColor):
+                    AppSettings.Appearance.CustomOutgoingColor = color;
+                    RaisePropertyChanged(nameof(CustomOutgoingBrush));
+                    break;
+                case nameof(AppearanceSettings.CustomIncomingTextColor):
+                    AppSettings.Appearance.CustomIncomingTextColor = color;
+                    RaisePropertyChanged(nameof(CustomIncomingTextBrush));
+                    break;
+                case nameof(AppearanceSettings.CustomOutgoingTextColor):
+                    AppSettings.Appearance.CustomOutgoingTextColor = color;
+                    RaisePropertyChanged(nameof(CustomOutgoingTextBrush));
+                    break;
+                case nameof(AppearanceSettings.CustomReactionColor):
+                    AppSettings.Appearance.CustomReactionColor = color;
+                    RaisePropertyChanged(nameof(CustomReactionBrush));
+                    break;
+                case nameof(AppearanceSettings.RimCustomColor):
+                    EditedRim.CustomColor = color;
+                    RaisePropertyChanged(nameof(RimCustomBrush));
+
+                    // The rim is glass, not a message colour: everything with glass redraws.
+                    _rimColorDebouncer ??= new DebouncedProperty<int>(120, _ => ApplyGlass());
+                    _rimColorDebouncer.Set(Environment.TickCount);
+                    return;
+                default:
+                    return;
+            }
+
+            _customColorDebouncer ??= new DebouncedProperty<int>(120, _ =>
+            {
+                ApplyMessageStyle();
+                RaisePropertyChanged(nameof(UseCustomMessageColors));
+            });
+            _customColorDebouncer.Set(Environment.TickCount);
+        }
+
+        public Windows.UI.Color GetCustomColor(string name) => name switch
+        {
+            nameof(AppearanceSettings.CustomIncomingColor) => AppSettings.Appearance.CustomIncomingColor,
+            nameof(AppearanceSettings.CustomOutgoingColor) => AppSettings.Appearance.CustomOutgoingColor,
+            nameof(AppearanceSettings.CustomIncomingTextColor) => AppSettings.Appearance.CustomIncomingTextColor,
+            nameof(AppearanceSettings.CustomOutgoingTextColor) => AppSettings.Appearance.CustomOutgoingTextColor,
+            nameof(AppearanceSettings.RimCustomColor) => EditedRim.CustomColor,
+            _ => AppSettings.Appearance.CustomReactionColor
+        };
+
+        private DebouncedProperty<int> _customColorDebouncer;
+        private DebouncedProperty<int> _rimColorDebouncer;
+
+        public List<SettingsOptionItem<HeaderStyle>> HeaderStyleOptions { get; } = new()
+        {
+            new SettingsOptionItem<HeaderStyle>(HeaderStyle.Original, "Оригінал"),
+            new SettingsOptionItem<HeaderStyle>(HeaderStyle.Glass, "Скло з переходом"),
+            new SettingsOptionItem<HeaderStyle>(HeaderStyle.Capsule, "Капсула"),
+        };
+
+        public int HeaderStyleIndex
+        {
+            get => Math.Max(0, HeaderStyleOptions.FindIndex(x => x.Value == AppSettings.Appearance.HeaderStyle));
+            set
+            {
+                if (value >= 0 && value < HeaderStyleOptions.Count && AppSettings.Appearance.HeaderStyle != HeaderStyleOptions[value].Value)
+                {
+                    AppSettings.Appearance.HeaderStyle = HeaderStyleOptions[value].Value;
+                    AppearanceSettings.RaiseGlassHeaderChanged();
+                    RaisePropertyChanged();
+                }
+            }
+        }
+
+        #endregion
+
+        public List<SettingsOptionItem<SeparatorMode>> SeparatorModeOptions { get; } = new()
+        {
+            new SettingsOptionItem<SeparatorMode>(SeparatorMode.Original, "Як у темі"),
+            new SettingsOptionItem<SeparatorMode>(SeparatorMode.HideAll, "Прибрати всі"),
+            new SettingsOptionItem<SeparatorMode>(SeparatorMode.HideDark, "Прибрати лише темні"),
+            new SettingsOptionItem<SeparatorMode>(SeparatorMode.DarkToLight, "Темні замінити світлими"),
+        };
+
+        public int SeparatorModeIndex
+        {
+            get => Math.Max(0, SeparatorModeOptions.FindIndex(x => x.Value == AppSettings.Appearance.SeparatorMode));
+            set
+            {
+                if (value >= 0 && value < SeparatorModeOptions.Count && AppSettings.Appearance.SeparatorMode != SeparatorModeOptions[value].Value)
+                {
+                    AppSettings.Appearance.SeparatorMode = SeparatorModeOptions[value].Value;
+                    NightModeService.Current.Update(false, updateBackground: false);
+                    RaisePropertyChanged();
+                }
+            }
+        }
+
+        public List<SettingsOptionItem<ChatHeaderStyle>> ChatHeaderStyleOptions { get; } = new()
+        {
+            new SettingsOptionItem<ChatHeaderStyle>(ChatHeaderStyle.Original, "Оригінал"),
+            new SettingsOptionItem<ChatHeaderStyle>(ChatHeaderStyle.Glass, "Суцільна"),
+            new SettingsOptionItem<ChatHeaderStyle>(ChatHeaderStyle.FadingGlass, "Скло з переходом"),
+            new SettingsOptionItem<ChatHeaderStyle>(ChatHeaderStyle.Capsule, "Капсула"),
+        };
+
+        public int ChatHeaderStyleIndex
+        {
+            get => Math.Max(0, ChatHeaderStyleOptions.FindIndex(x => x.Value == AppSettings.Appearance.ChatHeaderStyle));
+            set
+            {
+                if (value >= 0 && value < ChatHeaderStyleOptions.Count && AppSettings.Appearance.ChatHeaderStyle != ChatHeaderStyleOptions[value].Value)
+                {
+                    AppSettings.Appearance.ChatHeaderStyle = ChatHeaderStyleOptions[value].Value;
+                    AppearanceSettings.RaiseGlassHeaderChanged();
+                    RaisePropertyChanged();
+                }
+            }
+        }
+
+        // The same switch as Settings > Folders > tabs view, here beside the rest of the layout.
+        public List<SettingsOptionItem<bool>> FoldersPlacementOptions { get; } = new()
+        {
+            new SettingsOptionItem<bool>(false, "Зверху"),
+            new SettingsOptionItem<bool>(true, "Зліва"),
+        };
+
+        public int FoldersPlacementIndex
+        {
+            get => AppSettings.UseLeftTabsForChats ? 1 : 0;
+            set
+            {
+                if (value is 0 or 1 && AppSettings.UseLeftTabsForChats != (value == 1))
+                {
+                    AppSettings.UseLeftTabsForChats = value == 1;
+                    Aggregator.Publish(new UpdateChatFoldersLayout());
+                    RaisePropertyChanged();
+                }
+            }
+        }
+
+        public bool IsWallpaperEnabled
+        {
+            get => AppSettings.Appearance.IsWallpaperEnabled;
+            set
+            {
+                if (AppSettings.Appearance.IsWallpaperEnabled != value)
+                {
+                    AppSettings.Appearance.IsWallpaperEnabled = value;
+                    AppearanceSettings.RaiseWallpaperOpacityChanged();
+                    RaisePropertyChanged();
+                }
+            }
+        }
+
+        public double WallpaperOpacity
+        {
+            get => AppSettings.Appearance.WallpaperOpacity;
+            set
+            {
+                if (AppSettings.Appearance.WallpaperOpacity != (int)value)
+                {
+                    AppSettings.Appearance.WallpaperOpacity = (int)value;
+                    AppearanceSettings.RaiseWallpaperOpacityChanged();
+                    RaisePropertyChanged();
+                }
+            }
+        }
+
+        #endregion
+
         public List<SettingsOptionItem<bool>> SendByOptions { get; } = new()
         {
             new SettingsOptionItem<bool>(true, Strings.SendByEnterKey),

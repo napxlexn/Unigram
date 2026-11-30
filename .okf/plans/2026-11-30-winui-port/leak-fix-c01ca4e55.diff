@@ -1,0 +1,439 @@
+diff --git a/Telegram.Native/Direct2DDevice.cpp b/Telegram.Native/Direct2DDevice.cpp
+index 41dc51367..caa05d9a4 100644
+--- a/Telegram.Native/Direct2DDevice.cpp
++++ b/Telegram.Native/Direct2DDevice.cpp
+@@ -494,7 +494,16 @@ namespace winrt::Telegram::Native::implementation
+     struct CommitState
+     {
+         winrt::handle completed{ CreateEventW(nullptr, FALSE, FALSE, nullptr) };
+-        std::atomic<int32_t> outstanding{ 0 };
++
++        // Sequence numbers rather than a count. Commits are taken in order, so a completion also
++        // accounts for the requests before it, including any whose own completion never arrives:
++        // those made as the system went to sleep did not, and counting them shut the gate for good.
++        int64_t requested{ 0 };
++        std::atomic<int64_t> taken{ 0 };
++
++        // The last request WaitForCommit made with nothing drawn, to find out whether the
++        // compositor is committing at all.
++        int64_t probe{ 0 };
+     };
+ 
+     static std::shared_ptr<CommitState> const& Commits()
+@@ -505,35 +514,44 @@ namespace winrt::Telegram::Native::implementation
+         return s_commits;
+     }
+ 
+-    bool Direct2DDevice::RequestCommit()
++    static bool SendCommit(Compositor const& compositor, std::shared_ptr<CommitState> const& commits)
+     {
+-        auto const& commits = Commits();
+-
+-        if (m_compositor == nullptr || !commits->completed)
+-        {
+-            return false;
+-        }
+-
+-        commits->outstanding++;
++        auto sequence = ++commits->requested;
+ 
+         try
+         {
+-            m_compositor.RequestCommitAsync().Completed([commits](auto&&, auto&&)
++            compositor.RequestCommitAsync().Completed([commits, sequence](auto&&, auto&&)
+             {
+-                commits->outstanding--;
++                auto taken = commits->taken.load();
++                while (taken < sequence && !commits->taken.compare_exchange_weak(taken, sequence))
++                {
++                }
++
+                 SetEvent(commits->completed.get());
+             });
+         }
+         catch (winrt::hresult_error const&)
+         {
+             // The compositor is going away with its window, and there is nothing left to wait for.
+-            commits->outstanding--;
++            commits->requested--;
+             return false;
+         }
+ 
+         return true;
+     }
+ 
++    bool Direct2DDevice::RequestCommit()
++    {
++        auto const& commits = Commits();
++
++        if (m_compositor == nullptr || !commits->completed)
++        {
++            return false;
++        }
++
++        return SendCommit(m_compositor, commits);
++    }
++
+     bool Direct2DDevice::WaitForCommit(int32_t inFlight, int32_t timeoutMs)
+     {
+         auto const& commits = Commits();
+@@ -545,12 +563,21 @@ namespace winrt::Telegram::Native::implementation
+ 
+         auto deadline = GetTickCount64() + timeoutMs;
+ 
+-        while (commits->outstanding.load() > inFlight)
++        while (commits->requested - commits->taken.load() > inFlight)
+         {
+             auto now = GetTickCount64();
+             if (now >= deadline || WaitForSingleObject(commits->completed.get(), static_cast<DWORD>(deadline - now)) != WAIT_OBJECT_0)
+             {
+-                return commits->outstanding.load() <= inFlight;
++                // An empty commit, one at a time, so that lost completions are not waited for
++                // forever: taken, it accounts for them. A compositor that is not committing at all -
++                // a minimized window, a stalled UI thread - leaves it waiting with the rest, and the
++                // gate shut.
++                if (m_compositor && commits->taken.load() >= commits->probe && SendCommit(m_compositor, commits))
++                {
++                    commits->probe = commits->requested;
++                }
++
++                return commits->requested - commits->taken.load() <= inFlight;
+             }
+         }
+ 
+@@ -1335,25 +1362,31 @@ namespace winrt::Telegram::Native::implementation
+ 
+         if (m_compositor)
+         {
+-            // If the composition device already exists, invalidate the rendering device
+-            if (m_compositionDevice)
++            // Each on its own: a failure creating the second leaves the first set, and the retry
++            // must replace that one's rendering device rather than create it again.
++            for (auto device : { &m_compositionDevice, &m_textDevice })
+             {
+-                winrt::com_ptr<abi::ICompositionGraphicsDeviceInterop> compositionGraphicsDeviceInterop{ m_compositionDevice.as<abi::ICompositionGraphicsDeviceInterop>() };
+-                result = compositionGraphicsDeviceInterop->SetRenderingDevice(m_d2dDevice.get());
+-
+-                // Each raises its own RenderingDeviceReplaced, the only signal its owner gets.
+-                for (auto const& device : m_graphicsDevices)
++                if (*device)
++                {
++                    winrt::com_ptr<abi::ICompositionGraphicsDeviceInterop> compositionGraphicsDeviceInterop{ device->as<abi::ICompositionGraphicsDeviceInterop>() };
++                    result = compositionGraphicsDeviceInterop->SetRenderingDevice(m_d2dDevice.get());
++                }
++                else
+                 {
+-                    device.as<abi::ICompositionGraphicsDeviceInterop>()->SetRenderingDevice(m_d2dDevice.get());
++                    auto compositorInterop = m_compositor.as<abi::ICompositorInterop>();
++                    winrt::com_ptr<abi::ICompositionGraphicsDevice> deviceInterop;
++                    ReturnIfFailed(result, compositorInterop->CreateGraphicsDevice(m_d2dDevice.get(), deviceInterop.put()));
++
++                    *device = deviceInterop.as<CompositionGraphicsDevice>();
+                 }
+             }
+-            else
+-            {
+-                auto compositorInterop = m_compositor.as<abi::ICompositorInterop>();
+-                winrt::com_ptr<abi::ICompositionGraphicsDevice> deviceInterop;
+-                ReturnIfFailed(result, compositorInterop->CreateGraphicsDevice(m_d2dDevice.get(), deviceInterop.put()));
+ 
+-                m_compositionDevice = deviceInterop.as<CompositionGraphicsDevice>();
++            // Each raises its own RenderingDeviceReplaced, the only signal its owner gets. Not
++            // locked here: HandleDeviceLost already holds m_criticalSection around this call, and
++            // from the constructor there are none yet.
++            for (auto const& device : m_graphicsDevices)
++            {
++                device.as<abi::ICompositionGraphicsDeviceInterop>()->SetRenderingDevice(m_d2dDevice.get());
+             }
+         }
+ 
+@@ -1406,7 +1439,7 @@ namespace winrt::Telegram::Native::implementation
+ 
+     winrt::Telegram::Native::DirectTextLayout Direct2DDevice::CreateLayout()
+     {
+-        auto layout = winrt::make_self<DirectTextLayout>(m_compositionDevice, m_dwriteFactory, m_fontCollection, m_systemCollection, hstring(m_monospaceFamily), m_fontChains);
++        auto layout = winrt::make_self<DirectTextLayout>(m_textDevice, m_dwriteFactory, m_fontCollection, m_systemCollection, hstring(m_monospaceFamily), m_fontChains);
+         return layout.as<winrt::Telegram::Native::DirectTextLayout>();
+     }
+ 
+diff --git a/Telegram.Native/Direct2DDevice.h b/Telegram.Native/Direct2DDevice.h
+index 1cf7f04cf..423045e7b 100644
+--- a/Telegram.Native/Direct2DDevice.h
++++ b/Telegram.Native/Direct2DDevice.h
+@@ -448,6 +448,11 @@ namespace winrt::Telegram::Native::implementation
+         Compositor m_compositor;
+         CompositionEffectFactory m_alphaMaskFactory;
+         CompositionGraphicsDevice m_compositionDevice;
++        // Text is kept off m_compositionDevice: an atlas page is freed only once every surface on
++        // it is gone, and the wallpaper's and the glass's surfaces live as long as the chat, so
++        // sharing pages with them pins text that has long been scrolled away. Every pinned page is
++        // a shared texture that dwm.exe holds three handles for (upstream fcf2aafac).
++        CompositionGraphicsDevice m_textDevice{ nullptr };
+         // Strong, under m_criticalSection: CompositionGraphicsDevice has no IWeakReferenceSource, and
+         // make_weak on it faults.
+         std::vector<CompositionGraphicsDevice> m_graphicsDevices;
+diff --git a/Telegram.Native/Direct2DDevice.idl b/Telegram.Native/Direct2DDevice.idl
+index 82f52c7f6..8fb7cf2f6 100644
+--- a/Telegram.Native/Direct2DDevice.idl
++++ b/Telegram.Native/Direct2DDevice.idl
+@@ -60,7 +60,8 @@ namespace Telegram.Native
+         Boolean RequestCommit();
+ 
+         // Until no more than inFlight of the commits RequestCommit asked for are still to be taken:
+-        // false if timeoutMs passed first.
++        // false if timeoutMs passed first, after asking for an empty commit, so that a call after a
++        // timeout counts any whose completion was lost.
+         Boolean WaitForCommit(Int32 inFlight, Int32 timeoutMs);
+ 
+         SurfaceImage Create(Int32 pixelWidth, Int32 pixelHeight);
+diff --git a/Telegram/Common/Direct2D.cs b/Telegram/Common/Direct2D.cs
+index cba638ae1..0b731c47f 100644
+--- a/Telegram/Common/Direct2D.cs
++++ b/Telegram/Common/Direct2D.cs
+@@ -47,10 +47,48 @@ namespace Telegram.Common
+ 
+         public static void Release()
+         {
++            if (_glass != null)
++            {
++                _current?.ReleaseGraphicsDevice(_glass);
++                _glass = null;
++            }
++
+             _current?.Dispose();
+             _current = null;
+         }
+ 
++        [ThreadStatic]
++        private static CompositionGraphicsDevice _glass;
++
++        /// <summary>
++        /// The graphics device the glass draws its outlines and rims on (SmoothGlass), apart from
++        /// <see cref="Direct2DDevice.Device"/>. A surface takes a slot on a shared atlas page, and a
++        /// page goes only once every surface on it has: every bubble's and every reaction's glass
++        /// lives as long as its container, so on the view's device it pinned the pages of text,
++        /// patterns and masks long gone, and each pinned page is a shared texture that dwm.exe
++        /// holds handles for. Registered with the device, so it gets a new rendering device after
++        /// a loss like the rest; the view's own device when one cannot be made.
++        /// </summary>
++        public static CompositionGraphicsDevice GlassDevice
++        {
++            get
++            {
++                if (_glass == null)
++                {
++                    try
++                    {
++                        _glass = Current.CreateGraphicsDevice();
++                    }
++                    catch (Exception ex)
++                    {
++                        Logger.Error(ex);
++                    }
++                }
++
++                return _glass ?? Current.Device;
++            }
++        }
++
+         private static Direct2DDevice _shared;
+         private static readonly object _sharedLock = new();
+ 
+diff --git a/Telegram/Controls/AnimatedImage.cs b/Telegram/Controls/AnimatedImage.cs
+index d7e6e7618..7b6724257 100644
+--- a/Telegram/Controls/AnimatedImage.cs
++++ b/Telegram/Controls/AnimatedImage.cs
+@@ -2950,7 +2950,8 @@ namespace Telegram.Controls
+                     // so a pass per tick piled up gigabytes of frames. A pass does not draw while
+                     // CommitsInFlight passes are still uncommitted. More than one, because a commit
+                     // takes two frames or more to be confirmed in the shipping build, and waiting for
+-                    // each made every pass that long. The timeout is only so that Close is noticed.
++                    // each made every pass that long. The timeout is so that Close is noticed, and so
++                    // that WaitForCommit can find out about completions that never arrive.
+                     while (!_closed && !_device.WaitForCommit(CommitsInFlight - 1, 250))
+                     {
+                     }
+diff --git a/Telegram/Controls/Media/ContentGlow.cs b/Telegram/Controls/Media/ContentGlow.cs
+index 9e454c180..2fb57b969 100644
+--- a/Telegram/Controls/Media/ContentGlow.cs
++++ b/Telegram/Controls/Media/ContentGlow.cs
+@@ -275,6 +275,15 @@ namespace Telegram.Controls.Media
+             {
+                 _source.SizeChanged -= _handler;
+                 root.Children.Remove(_glow);
++
++                // Ours alone and off the tree now, so closed at once: the live copy of the source
++                // and the blur over it are textures dwm.exe keeps rendering into until they are
++                // closed, and a reaction capsule drops and makes its glows on every scroll.
++                var brush = _glow.Brush;
++                _glow.Brush = null;
++                brush?.Dispose();
++                _glow.Dispose();
++                _surface.Dispose();
+             }
+         }
+     }
+diff --git a/Telegram/Controls/Media/SmoothGlass.cs b/Telegram/Controls/Media/SmoothGlass.cs
+index 3ba717fa6..cd4cb1366 100644
+--- a/Telegram/Controls/Media/SmoothGlass.cs
++++ b/Telegram/Controls/Media/SmoothGlass.cs
+@@ -87,8 +87,14 @@ namespace Telegram.Controls.Media
+                 attachment.Untrack();
+                 attachment.Release();
+ 
+-                // Released rather than disposed: the compositor may still be drawing it.
+                 ElementCompositionPreview.SetElementChildVisual(host, null);
++
++                // Closed here, off the tree, rather than whenever the collector gets to the wrappers:
++                // every Attach - a recycled bubble taking another message's state, a theme or style
++                // change - throws an attachment away, and its Direct2D surfaces each hold a slot on
++                // a shared atlas page, which stays a texture in this process and in dwm.exe until
++                // the last slot on it goes. Waiting for the finalizer kept thousands of them alive.
++                attachment.Close();
+             }
+         }
+ 
+@@ -182,7 +188,7 @@ namespace Telegram.Controls.Media
+                 _ease = compositor.CreateCubicBezierEasingFunction(new Vector2(0.37f, 0), new Vector2(0.63f, 1));
+ 
+                 _dark = dark;
+-                _graphics = Direct2D.Current.Device;
++                _graphics = Direct2D.GlassDevice;
+                 _dispatcher = Windows.System.DispatcherQueue.GetForCurrentThread();
+ 
+                 _maskSurface = CreateCoverage();
+@@ -871,7 +877,7 @@ namespace Telegram.Controls.Media
+             private void AnimateHover(bool over)
+             {
+                 // Every move passes here: only a change starts an animation.
+-                if (_hovered == over)
++                if (_hovered == over || _closed)
+                 {
+                     return;
+                 }
+@@ -1015,6 +1021,42 @@ namespace Telegram.Controls.Media
+                 });
+             }
+ 
++            // Closed by Detach: queued callbacks that still arrive find nothing to draw into.
++            private bool _closed;
++
++            /// <summary>
++            /// Lets go of what holds textures - the Direct2D coverage surfaces and the visual
++            /// surfaces of the rim - once the attachment is off the tree for good. Only those: XAML
++            /// never sees them, while the root it was handed it may still touch in this frame's
++            /// render walk, and a closed visual there fails the process with RO_E_CLOSED. The rest
++            /// holds no texture and goes with the wrappers.
++            /// </summary>
++            public void Close()
++            {
++                if (_closed)
++                {
++                    return;
++                }
++
++                _closed = true;
++                Release();
++
++                _maskSurface?.Dispose();
++
++                if (_rimCoverage != null)
++                {
++                    foreach (var surface in _rimCoverage)
++                    {
++                        surface?.Dispose();
++                    }
++                }
++
++                _rimGlowSurface?.Dispose();
++                _rimSurface?.Dispose();
++
++                _host = null;
++            }
++
+             private XamlRoot _root;
+ 
+             private void OnXamlRootChanged(XamlRoot sender, XamlRootChangedEventArgs args)
+@@ -1107,7 +1149,7 @@ namespace Telegram.Controls.Media
+ 
+             public void Update(Border host)
+             {
+-                if (host == null)
++                if (host == null || _closed)
+                 {
+                     return;
+                 }
+diff --git a/Telegram/Host/HandleCollector.cs b/Telegram/Host/HandleCollector.cs
+index 1c01a9741..cae8f4a8d 100644
+--- a/Telegram/Host/HandleCollector.cs
++++ b/Telegram/Host/HandleCollector.cs
+@@ -30,9 +30,21 @@ namespace Telegram.Host
+         private const uint Threshold = 300;
+         private static readonly TimeSpan Interval = TimeSpan.FromSeconds(30);
+ 
++        // The glass, the blur brushes and the glows are let go rather than closed while XAML may
++        // still draw with them, and what they hold lives in dwm.exe - visual trees, effect graphs,
++        // offscreen textures - and costs this process next to no handles, so the threshold above
++        // never sees it pile up. A full collection at least this often while the app is in use
++        // bounds that by time; an idle one allocates nothing and is left alone.
++        private static readonly long IdleCollect = (long)TimeSpan.FromMinutes(10).TotalMilliseconds;
++        private const long ActiveBytes = 32L * 1024 * 1024;
++
+         private static Timer _timer;
+         private static uint _baseline;
+ 
++        private static int _lastFull;
++        private static long _lastFullTick;
++        private static long _lastFullAllocated;
++
+         public static void Start()
+         {
+             if (_timer != null)
+@@ -41,11 +53,31 @@ namespace Telegram.Host
+             }
+ 
+             _baseline = Count();
++            _lastFull = GC.CollectionCount(GC.MaxGeneration);
++            _lastFullTick = Environment.TickCount64;
++            _lastFullAllocated = GC.GetTotalAllocatedBytes();
+             _timer = new Timer(OnTick, null, Interval, Interval);
+         }
+ 
+         private static void OnTick(object state)
+         {
++            var now = Environment.TickCount64;
++            var full = GC.CollectionCount(GC.MaxGeneration);
++            var allocated = GC.GetTotalAllocatedBytes();
++
++            if (full != _lastFull)
++            {
++                // The runtime collected on its own: the clock starts again from there.
++                _lastFull = full;
++                _lastFullTick = now;
++                _lastFullAllocated = allocated;
++            }
++            else if (now - _lastFullTick >= IdleCollect && allocated - _lastFullAllocated >= ActiveBytes)
++            {
++                Collect(Count());
++                return;
++            }
++
+             var count = Count();
+             if (count < _baseline + Threshold)
+             {
+@@ -55,6 +87,15 @@ namespace Telegram.Host
+                 return;
+             }
+ 
++            Collect(count);
++        }
++
++        private static void Collect(uint count)
++        {
++            _lastFull = GC.CollectionCount(GC.MaxGeneration) + 1;
++            _lastFullTick = Environment.TickCount64;
++            _lastFullAllocated = GC.GetTotalAllocatedBytes();
++
+             // Background and non-blocking: the UI thread keeps running while it happens, and
+             // the finalizer thread releases the handles once the wrappers are found dead.
+             GC.Collect(GC.MaxGeneration, GCCollectionMode.Forced, blocking: false);

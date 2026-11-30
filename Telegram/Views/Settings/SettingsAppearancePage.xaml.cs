@@ -7,6 +7,7 @@
 
 using System;
 using System.Linq;
+using System.Threading.Tasks;
 using Telegram.Common;
 using Telegram.Controls;
 using Telegram.Controls.Cells;
@@ -39,6 +40,9 @@ namespace Telegram.Views.Settings
             Title = Strings.Appearance;
 
             Preview.CreateInsetClip();
+
+            var radius = new CornerRadius(AppSettings.Appearance.GetRadius(RadiusTree.Preview));
+            PreviewCard.CornerRadius = Preview.CornerRadius = BackgroundControl.CornerRadius = radius;
         }
 
         private void OnActualThemeChanged(FrameworkElement sender, object args)
@@ -48,6 +52,8 @@ namespace Telegram.Views.Settings
 
         protected override void OnNavigatedTo(NavigatedEventArgs e)
         {
+            AppearanceSettings.ExternalChanged += OnExternalChanged;
+
             if (ViewModel.Window.UpdateChatTheme(ActualTheme, null, null, null, null))
             {
                 ViewModel.Aggregator.Publish(new UpdateDefaultBackground(false, ViewModel.ClientService.GetDefaultBackground(false)));
@@ -77,13 +83,79 @@ namespace Telegram.Views.Settings
 
                 Message1.Mockup(ViewModel.ClientService, Strings.FontSizePreviewLine1, user, Strings.FontSizePreviewReply, false, DateTime.Now.AddSeconds(-25));
                 Message2.Mockup(Strings.FontSizePreviewLine2, true, DateTime.Now);
+
+                // So that the reaction glass has something to show on.
+                Message1.MockupReactions(CreateMockupMessage(new MessageReactions(new[]
+                {
+                    new MessageReaction(new ReactionTypeEmoji("👍"), 12, true, null, Array.Empty<MessageSender>().ToVector()),
+                    new MessageReaction(new ReactionTypeEmoji("🔥"), 3, false, null, Array.Empty<MessageSender>().ToVector())
+                }.ToVector(), false, Array.Empty<PaidReactor>().ToVector(), false)));
+                Message2.MockupReactions(CreateMockupMessage(new MessageReactions(new[]
+                {
+                    new MessageReaction(new ReactionTypeEmoji("❤"), 2, false, null, Array.Empty<MessageSender>().ToVector())
+                }.ToVector(), false, Array.Empty<PaidReactor>().ToVector(), false)));
             }
+
+        }
+
+        private void GlassTuner_Click(object sender, RoutedEventArgs e)
+        {
+            Controls.GlassTuner.Open();
+        }
+
+        #region Custom colours
+
+        private void CustomColor_Click(object sender, RoutedEventArgs e)
+        {
+            if (sender is not FrameworkElement target || target.Tag is not string name)
+            {
+                return;
+            }
+
+            var picker = new Microsoft.UI.Xaml.Controls.ColorPicker
+            {
+                Color = ViewModel.GetCustomColor(name),
+                IsAlphaEnabled = false,
+                IsMoreButtonVisible = false,
+                IsColorChannelTextInputVisible = false,
+                IsHexInputVisible = true
+            };
+
+            // Live, as the picker is dragged: the preview above and any open chat follow.
+            picker.ColorChanged += (s, args) => ViewModel.SetCustomColor(name, args.NewColor);
+
+            var flyout = new Flyout { Content = picker };
+            flyout.ShowAt(target);
+        }
+
+        #endregion
+
+        /// <summary>
+        /// The colours change with the theme pass the setting triggers, which runs after this
+        /// returns; the fills that are not a colour are re-read once it has.
+        /// </summary>
+        private async void RefreshPreview()
+        {
+            await Task.Delay(250);
+
+            var radius = new CornerRadius(AppSettings.Appearance.GetRadius(RadiusTree.Preview));
+            PreviewCard.CornerRadius = Preview.CornerRadius = BackgroundControl.CornerRadius = radius;
+
+            Message1.RefreshStyle();
+            Message2.RefreshStyle();
         }
 
         private MessageBubbleBackgroundCoordinator _background;
 
+        private void OnExternalChanged(object sender, EventArgs e)
+        {
+            // GlassHub runs on the main window's thread; a page in another window gets it queued.
+            ViewModel?.BeginOnUIThread(() => ViewModel?.RefreshExternal());
+        }
+
         protected override void OnNavigatedFrom(NavigatedEventArgs e)
         {
+            AppearanceSettings.ExternalChanged -= OnExternalChanged;
             ViewModel.PropertyChanged -= OnPropertyChanged;
             ViewModel.Aggregator.Unsubscribe(this);
         }
@@ -108,6 +180,21 @@ namespace Telegram.Views.Settings
                 : Strings.QuickReactionInfo;
         }
 
+        private string ConvertPercent(string header, double value)
+        {
+            return string.Format("{0}: {1:0}%", header, value);
+        }
+
+        private string ConvertPixels(string header, double value)
+        {
+            return string.Format("{0}: {1:0} px", header, value);
+        }
+
+        private double ConvertEnabledOpacity(bool enabled)
+        {
+            return enabled ? 1 : 0.5;
+        }
+
         #endregion
 
         private void OnPropertyChanged(object sender, System.ComponentModel.PropertyChangedEventArgs e)
@@ -116,6 +203,42 @@ namespace Telegram.Views.Settings
             {
                 Message1.UpdateMockup(false, true, true);
                 Message2.UpdateMockup(true, true, true);
+            }
+            else if (e.PropertyName is nameof(ViewModel.BubbleGlassIndex)
+                or nameof(ViewModel.BubbleOpacity)
+                or nameof(ViewModel.ReactionGlassIndex)
+                or nameof(ViewModel.ServiceGlassIndex)
+                or nameof(ViewModel.HeaderGlassIndex)
+                or nameof(ViewModel.RimStyleIndex)
+                or nameof(ViewModel.RimIntensity)
+                or nameof(ViewModel.RimColorIndex)
+                or nameof(ViewModel.RimCustomBrush)
+                or nameof(ViewModel.RimLightIndex)
+                or nameof(ViewModel.RimAnimationIndex)
+                or nameof(ViewModel.RimHoverIndex)
+                or nameof(ViewModel.RimSmoothingIndex)
+                or nameof(ViewModel.SeparateBubbleRim)
+                or nameof(ViewModel.RadiusMaster)
+                or nameof(ViewModel.ThemeSaturation)
+                or nameof(ViewModel.RimAnimationIntensity)
+                or nameof(ViewModel.RimHoverIntensity)
+                or nameof(ViewModel.RimWidth)
+                or nameof(ViewModel.RimOnBubbles)
+                or nameof(ViewModel.RimOnReactions)
+                or nameof(ViewModel.RimOnPanels)
+                or nameof(ViewModel.GlowIntensity)
+                or nameof(ViewModel.BubbleGlowIntensity)
+                or nameof(ViewModel.ReactionGlowIntensity)
+                or nameof(ViewModel.RimGlowIntensity)
+                or nameof(ViewModel.ScanlineIntensity)
+                or nameof(ViewModel.BlurIntensity)
+                or nameof(ViewModel.MessageTextStyleIndex)
+                or nameof(ViewModel.HeaderStyleIndex)
+                or nameof(ViewModel.UseCustomMessageColors)
+                or nameof(ViewModel.BackgroundOpacity)
+                or nameof(ViewModel.WindowMaterialIndex))
+            {
+                RefreshPreview();
             }
         }
 
@@ -226,6 +349,19 @@ namespace Telegram.Views.Settings
         {
             var reaction = ViewModel.ClientService.DefaultReaction;
 
+            var senderId = new MessageSenderUser(ViewModel.ClientService.Options.MyId);
+            var viewModel = CreateMockupMessage(null);
+
+            Reaction.SetReaction(viewModel, new MessageReaction(reaction, 1, false, senderId, new MessageSender[] { }));
+
+            if (Reaction.IsLoaded)
+            {
+                Reaction.SetUnread(new UnreadReaction(reaction, senderId, false));
+            }
+        }
+
+        private MessageViewModel CreateMockupMessage(MessageReactions reactions)
+        {
             var clientService = ViewModel.ClientService;
             var senderId = new MessageSenderUser(clientService.Options.MyId);
 
@@ -236,12 +372,12 @@ namespace Telegram.Views.Settings
             var delegato = new ChatMessageDelegate(clientService, settings, null);
             var viewModel = new MessageViewModel(clientService, delegato, null, null, null, message, true);
 
-            Reaction.SetReaction(viewModel, new MessageReaction(reaction, 1, false, senderId, new MessageSender[] { }));
-
-            if (Reaction.IsLoaded)
+            if (reactions != null)
             {
-                Reaction.SetUnread(new UnreadReaction(reaction, senderId, false));
+                viewModel.InteractionInfo = new MessageInteractionInfo(0, 0, null, reactions);
             }
+
+            return viewModel;
         }
 
         private void Reaction_Click(object sender, RoutedEventArgs e)

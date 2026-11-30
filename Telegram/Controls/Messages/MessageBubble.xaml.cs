@@ -21,6 +21,7 @@ using Telegram.Converters;
 using Telegram.Native.Controls;
 using Telegram.Navigation;
 using Telegram.Services;
+using Telegram.Services.Settings;
 using Telegram.Td;
 using Telegram.Td.Api;
 using Telegram.ViewModels;
@@ -98,6 +99,15 @@ namespace Telegram.Controls.Messages
         {
             DefaultStyleKey = typeof(MessageBubble);
             Loading += OnLoading;
+
+            // The glass is tinted, and its rim lit, for the theme it was made in.
+            ActualThemeChanged += (s, e) =>
+            {
+                if (GlassHost?.Visibility == Visibility.Visible)
+                {
+                    UpdateContentPanelState();
+                }
+            };
         }
 
         public bool IsOutgoing { get; set; }
@@ -175,6 +185,8 @@ namespace Telegram.Controls.Messages
         private HyperlinkButton PhotoRoot;
 
         private Border BackgroundPanel;
+        private Border GlowHost;
+        private Border GlassHost;
 
         private Grid HeaderPanel;
         private TextBlock HeaderLabel;
@@ -294,6 +306,12 @@ namespace Telegram.Controls.Messages
             if (!_templateApplied)
             {
                 return;
+            }
+
+            // A recycled bubble picks up a style changed since it was last filled.
+            if (_styleVersion != MessageStyle.Version)
+            {
+                UpdateContentPanelState();
             }
 
             if (message != null)
@@ -623,7 +641,9 @@ namespace Telegram.Controls.Messages
 
             if (message.Delegate != null && message.Delegate.IsDialog)
             {
-                var top = isFirst ? 8 : 2;
+                // Glass bubbles, each with its rim, need a little more room between them than flat
+                // ones that run together.
+                var top = isFirst ? 8 : MessageStyle.BubbleKind != GlassKind.Original ? 5 : 2;
                 var action = message.IsSaved || message.CanBeShared;
 
                 if (message.IsSaved || (chat != null && (chat.Type is ChatTypeBasicGroup || chat.Type is ChatTypeSupergroup)) && !message.IsChannelPost)
@@ -689,14 +709,7 @@ namespace Telegram.Controls.Messages
             _bottomLeft = bottomLeft;
 
             var radius = topLeft == 0 && topRight == 0 && bottomRight == 0 && bottomLeft == 0;
-            if (radius)
-            {
-                ShadowCaster.Visibility = Visibility.Collapsed;
-            }
-            else
-            {
-                ShadowCaster.Visibility = Visibility.Visible;
-            }
+            UpdateShadowCaster();
 
             radius |= bottomLeft != 0 && bottomRight != 0;
             radius |= true;
@@ -2455,20 +2468,174 @@ namespace Telegram.Controls.Messages
             }
         }
 
+        /// <summary>
+        /// Re-applies the glass bubble style, for previews that have to follow a setting while
+        /// it is being changed rather than the next time they are realized.
+        /// </summary>
+        public void RefreshStyle()
+        {
+            UpdateContentPanelState();
+        }
+
+        private int _styleVersion = -1;
+
         private void UpdateContentPanelState()
         {
-            if (_currentState is "LightState" or "LightStateOut")
+            if (ContentPanel == null)
             {
-                ContentPanel?.Background = null;
+                return;
+            }
+
+            _styleVersion = MessageStyle.Version;
+            _brush?.RefreshStops();
+
+            var light = _currentState is "LightState" or "LightStateOut";
+            var kind = MessageStyle.BubbleKind;
+            var dark = ActualTheme != ElementTheme.Light;
+
+            if (light)
+            {
+                ContentPanel.Background = null;
             }
             else if (_brush != null)
             {
-                ContentPanel?.Background = _brush;
+                ContentPanel.Background = _brush;
+            }
+            else if (kind != GlassKind.Original)
+            {
+                // The glass draws the fill, smooth at the corners; see below. Clear rather than
+                // none, so that the bubble still takes clicks between its words.
+                ContentPanel.Background = _hitTestBrush ??= new SolidColorBrush(Colors.Transparent);
             }
             else
             {
-                ContentPanel?.ClearValue(Grid.BackgroundProperty);
+                ContentPanel.ClearValue(Grid.BackgroundProperty);
             }
+
+            // The glass only where there is a bubble to make of it; media drawn without one has
+            // none. A gradient bubble keeps its gradient and gets the rest - rim, light, lines.
+            if (kind != GlassKind.Original && !light)
+            {
+                GlassHost ??= GetTemplateChild(nameof(GlassHost)) as Border;
+                if (GlassHost != null)
+                {
+                    if (!_glassCornersTracked)
+                    {
+                        _glassCornersTracked = true;
+                        ContentPanel.RegisterPropertyChangedCallback(Grid.CornerRadiusProperty, (s, e) => GlassHost.CornerRadius = ContentPanel.CornerRadius);
+                        ContentPanel.RegisterPropertyChangedCallback(Grid.PaddingProperty, (s, e) => GlassHost.Margin = OutsetOf(ContentPanel.Padding));
+                    }
+
+                    var tint = GetBrush("MessageBackgroundBrush") is SolidColorBrush fill ? fill.Color : (Color?)null;
+
+                    // Over the whole bubble, its padding too: inside it, the rim ran 4px under the
+                    // top edge, crowding the first line, and a theme's gradient showed past it.
+                    GlassHost.CornerRadius = ContentPanel.CornerRadius;
+                    GlassHost.Margin = OutsetOf(ContentPanel.Padding);
+                    GlassHost.Visibility = Visibility.Visible;
+                    SmoothGlass.Attach(GlassHost, kind, dark, tint, fill: _brush == null, rim: AppSettings.Appearance.RimOnBubbles, bubble: true);
+                }
+            }
+            else if (GlassHost != null)
+            {
+                SmoothGlass.Detach(GlassHost);
+                GlassHost.Visibility = Visibility.Collapsed;
+            }
+
+            UpdateShadowCaster();
+
+            // The glowing kinds: the text itself glows inside the glass.
+            if (MessageStyle.GetBubblePhosphor(dark) is Color phosphor)
+            {
+                GlowHost ??= GetTemplateChild(nameof(GlowHost)) as Border;
+                if (GlowHost != null)
+                {
+                    GlowHost.Visibility = Visibility.Visible;
+                    ContentGlow.Attach(GlowHost, GetGlowSources, phosphor, AppSettings.Appearance.BubbleGlowIntensity);
+                }
+            }
+            else if (GlowHost != null)
+            {
+                ContentGlow.Detach(GlowHost);
+                GlowHost.Visibility = Visibility.Collapsed;
+            }
+        }
+
+        private bool _glassCornersTracked;
+
+        /// <summary>
+        /// The line of elevation under a bubble; not under glass, which it shows through as a
+        /// band of the theme's colour along the bottom and round the corners.
+        /// </summary>
+        private void UpdateShadowCaster()
+        {
+            if (ShadowCaster == null)
+            {
+                return;
+            }
+
+            var flat = _topLeft == 0 && _topRight == 0 && _bottomRight == 0 && _bottomLeft == 0;
+            ShadowCaster.Visibility = flat || MessageStyle.BubbleKind != GlassKind.Original
+                ? Visibility.Collapsed
+                : Visibility.Visible;
+        }
+
+        private static Thickness OutsetOf(Thickness padding)
+        {
+            return new Thickness(-padding.Left, -padding.Top, -padding.Right, -padding.Bottom);
+        }
+        // Per bubble: brushes belong to the thread of the window that made them.
+        private SolidColorBrush _hitTestBrush;
+
+        /// <summary>
+        /// What glows under the lamp styles: the text, the reactions, the time, the sender's name
+        /// and the comments row - everything of the bubble but its media, which is the post's
+        /// own content and is shown as it is.
+        /// </summary>
+        private IEnumerable<(FrameworkElement, float)> GetGlowSources()
+        {
+            foreach (var child in Panel.Children)
+            {
+                // In the reaction capsules only the counts glow: the capsule's fill is light all
+                // over, and a glow of it washes the whole capsule out, the emoji with it.
+                if (child is ReactionsPanel reactions)
+                {
+                    foreach (var reaction in reactions.Children)
+                    {
+                        if (FindDescendant(reaction, "Count") is FrameworkElement count)
+                        {
+                            yield return (count, 0.8f);
+                        }
+                    }
+                }
+                else if (child is FrameworkElement element && element != Media)
+                {
+                    yield return (element, 1);
+                }
+            }
+
+            yield return (HeaderPanel, 1);
+            yield return (Thread, 1);
+        }
+
+        private static FrameworkElement FindDescendant(DependencyObject node, string name)
+        {
+            var count = VisualTreeHelper.GetChildrenCount(node);
+            for (int i = 0; i < count; i++)
+            {
+                var child = VisualTreeHelper.GetChild(node, i);
+                if (child is FrameworkElement element && element.Name == name)
+                {
+                    return element;
+                }
+
+                if (FindDescendant(child, name) is FrameworkElement found)
+                {
+                    return found;
+                }
+            }
+
+            return null;
         }
 
         private void FooterToLightMedia(bool isOut)
@@ -3149,6 +3316,32 @@ namespace Telegram.Controls.Messages
 
         #endregion
 
+        /// <summary>
+        /// Shows the reactions of a made-up message under a mockup's text. For display only:
+        /// there is no message for a click on them to react to.
+        /// </summary>
+        public void MockupReactions(MessageViewModel message)
+        {
+            if (!_templateApplied)
+            {
+                void loaded(object o, EventArgs e)
+                {
+                    TemplateApplied -= loaded;
+                    MockupReactions(message);
+                }
+
+                TemplateApplied += loaded;
+                return;
+            }
+
+            UpdateMessageReactions(message, false);
+
+            if (Reactions != null)
+            {
+                Reactions.IsHitTestVisible = false;
+            }
+        }
+
         public void Mockup(string message, bool outgoing, DateTime date, bool first = true, bool last = true)
         {
             if (!_templateApplied)
@@ -3732,7 +3925,7 @@ namespace Telegram.Controls.Messages
 
             if (margin)
             {
-                Margin = new Thickness(outgoing ? 50 : 12, first ? 8 : 2, outgoing ? 12 : 50, 0);
+                Margin = new Thickness(outgoing ? 50 : 12, first ? 8 : MessageStyle.BubbleKind != GlassKind.Original ? 5 : 2, outgoing ? 12 : 50, 0);
             }
 
             Message.SetFontSize(AppSettings.Appearance.MessageFontSize);

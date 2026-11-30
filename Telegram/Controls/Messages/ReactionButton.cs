@@ -11,10 +11,10 @@ using System.Collections.Generic;
 using System.Numerics;
 using System.Threading.Tasks;
 using Telegram.Common;
+using Telegram.Controls.Media;
 using Telegram.Controls.Views;
 using Telegram.Converters;
 using Telegram.Native.Controls;
-using Telegram.Navigation;
 using Telegram.Navigation.Services;
 using Telegram.Services;
 using Telegram.Streams;
@@ -23,13 +23,14 @@ using Telegram.ViewModels;
 using Telegram.Views.Popups;
 using Windows.Foundation;
 using Windows.UI.Text;
-using Windows.UI.Xaml;
 using Windows.UI.Xaml.Automation.Peers;
-using Windows.UI.Xaml.Controls;
 using Windows.UI.Xaml.Controls.Primitives;
+using Windows.UI.Xaml.Controls;
 using Windows.UI.Xaml.Documents;
 using Windows.UI.Xaml.Input;
 using Windows.UI.Xaml.Media.Imaging;
+using Windows.UI.Xaml;
+using Windows.UI;
 
 namespace Telegram.Controls.Messages
 {
@@ -42,9 +43,111 @@ namespace Telegram.Controls.Messages
             DefaultStyleKey = typeof(ReactionButton);
 
             Click += OnClick;
+
+            Loaded += OnGlowLoaded;
+            Unloaded += OnGlowUnloaded;
+            ActualThemeChanged += OnGlowThemeChanged;
         }
 
         internal override AutomationControlType AutomationControlType => AutomationControlType.ListItem;
+
+        #region Glow
+
+        private Border GlowHost;
+        private Border RimHost;
+
+        private void OnGlowLoaded(object sender, RoutedEventArgs e)
+        {
+            AppearanceSettings.GlassChanged += OnGlassChanged;
+            UpdateGlow();
+        }
+
+        private void OnGlowUnloaded(object sender, RoutedEventArgs e)
+        {
+            AppearanceSettings.GlassChanged -= OnGlassChanged;
+            ContentGlow.Detach(GlowHost);
+        }
+
+        private void OnGlassChanged(object sender, EventArgs e)
+        {
+            this.BeginOnUIThread(UpdateGlow);
+        }
+
+        private void OnGlowThemeChanged(FrameworkElement sender, object args)
+        {
+            UpdateGlow();
+        }
+
+        /// <summary>
+        /// Under the phosphor kinds - the terminals, neon, the lamps - the emoji and the count
+        /// glow as the text in the bubbles does, not only the capsule behind them.
+        /// </summary>
+        private void UpdateGlow()
+        {
+            CornerRadius = new CornerRadius(AppSettings.Appearance.GetRadius(RadiusTree.Reactions));
+
+            if (GlowHost == null || Icon == null || Count == null)
+            {
+                return;
+            }
+
+            UpdateRim();
+
+            var kind = AppSettings.Appearance.ReactionGlass;
+            var phosphor = kind != GlassKind.Original
+                ? Glass.Resolve(kind, ActualTheme != ElementTheme.Light).Phosphor
+                : null;
+
+            if (phosphor is Color color && AppSettings.Appearance.ReactionGlowIntensity > 0)
+            {
+                ContentGlow.Attach(GlowHost, GetGlowSources, color, AppSettings.Appearance.ReactionGlowIntensity);
+            }
+            else
+            {
+                ContentGlow.Detach(GlowHost);
+            }
+        }
+
+        private int _rimVersion = -1;
+        private ElementTheme _rimTheme;
+
+        /// <summary>
+        /// The capsule's rim, drawn as the bubbles' is - the reactions belong to the messages, so
+        /// theirs is the bubbles' rim profile - over the capsule's own fill. Drawn again only when
+        /// the style or the theme has changed since: a reaction is loaded again with every scroll.
+        /// </summary>
+        private void UpdateRim()
+        {
+            if (RimHost == null || (_rimVersion == MessageStyle.Version && _rimTheme == ActualTheme))
+            {
+                return;
+            }
+
+            _rimVersion = MessageStyle.Version;
+            _rimTheme = ActualTheme;
+
+            var appearance = AppSettings.Appearance;
+            var kind = appearance.ReactionGlass;
+
+            if (kind != GlassKind.Original && appearance.RimOnReactions)
+            {
+                var element = appearance.UseCustomMessageColors ? appearance.CustomReactionColor : (Color?)null;
+                SmoothGlass.Attach(RimHost, kind, ActualTheme != ElementTheme.Light, element, fill: false, rim: true, bubble: true, rimOnly: true);
+            }
+            else
+            {
+                SmoothGlass.Detach(RimHost);
+            }
+        }
+
+        private IEnumerable<(FrameworkElement Element, float Strength)> GetGlowSources()
+        {
+            yield return (Icon, 1);
+            yield return (Count, 1);
+        }
+
+        #endregion
+
 
         public override string GetAutomationName()
         {
@@ -205,12 +308,21 @@ namespace Telegram.Controls.Messages
 
         protected override void OnTemplateApplied()
         {
+            GlowHost = GetTemplateChild(nameof(GlowHost)) as Border;
+            RimHost = GetTemplateChild(nameof(RimHost)) as Border;
+            _rimVersion = -1;
+
             if (_reaction != null)
             {
                 SetReaction(_message, _reaction);
             }
 
             SetUnread(_unread);
+
+            if (IsLoaded)
+            {
+                UpdateGlow();
+            }
         }
 
         protected override void OnIconReady()

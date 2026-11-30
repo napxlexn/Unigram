@@ -40,6 +40,248 @@ namespace Telegram.Services.Settings
         System
     }
 
+    /// <summary>
+    /// What the window draws behind its content. Only the Win32 host can ask DWM for anything
+    /// but Mica; the UWP host treats every value other than None as Mica.
+    /// </summary>
+    public enum WindowMaterial
+    {
+        None,
+        Mica,
+        MicaAlt,
+        Acrylic,
+        BlurBehind
+    }
+
+    /// <summary>
+    /// One list of glass for every part of the window that can wear it - the side pane, the
+    /// headers, the channel footer, bubbles, reactions and service pills - so that a name means
+    /// the same everywhere. Glass.Resolve says what each is made of; an element that cannot show
+    /// part of it (a pane has no rim, a pill no scanlines) shows the rest. Stored as numbers, so
+    /// new ones go last.
+    /// </summary>
+    public enum GlassKind
+    {
+        Original,
+        Clear,
+        Frosted,
+        Liquid,
+        Dark,
+        Light,
+        Smoke,
+        Ice,
+        Glow,
+        Terminal,
+        Amber,
+        Neon,
+        Aurora,
+        Solid,
+        Pearl,
+        Candle
+    }
+
+    /// <summary>
+    /// The light along the edge of the glass, for every element that has one.
+    /// </summary>
+    public enum RimStyle
+    {
+        None,
+        Thin,
+        Soft,
+        TopLight,
+        Double,
+        Glowing,
+        Bold,
+        Iridescent
+    }
+
+    /// <summary>
+    /// Where the rim takes its colour from.
+    /// </summary>
+    public enum RimColorMode
+    {
+        // The glass kind's own, or white light.
+        Auto,
+        Accent,
+        // The colour of what it rims - the bubble, the header - brightened.
+        Element,
+        Custom
+    }
+
+    /// <summary>
+    /// How the light falls along the rim.
+    /// </summary>
+    public enum RimLight
+    {
+        // As the rim style draws it: brighter at the top for most.
+        Style,
+        Even,
+        TopDown,
+        BottomUp,
+        Diagonal
+    }
+
+    public enum RimAnimation
+    {
+        None,
+        // Breathes, brighter and dimmer.
+        Pulse,
+        // A glint runs along it.
+        Shimmer,
+        // Two beats, then a rest.
+        Heartbeat,
+        // Unsteady, as a flame.
+        Flicker,
+        // A light circles the edge.
+        Rotate,
+        // The colours of the rainbow flow along it.
+        Rainbow
+    }
+
+    /// <summary>
+    /// How the message composer is drawn under glass.
+    /// </summary>
+    public enum InputStyle
+    {
+        Original,
+        // Glass in the composer's own rounded shape, the messages going on under it and cut to
+        // its outline, as under the capsule header.
+        Capsule,
+        // A band of glass the whole width, the composer clear on it.
+        Bar,
+        // Glass rising from the bottom and fading out above the composer, as the fading header
+        // does downwards.
+        Fading
+    }
+
+    /// <summary>
+    /// How the rim's edges are smoothed - experiments, to be compared side by side.
+    /// </summary>
+    public enum RimSmoothing
+    {
+        // The shape as Composition antialiases it.
+        Standard,
+        // Thickness and inset on whole device pixels.
+        PixelSnap,
+        // The crisp line over a blurred copy of itself.
+        Blend,
+        // A blur of under a pixel.
+        Soft,
+        // A wider, faint line under each one.
+        Halo,
+        // Drawn by Direct2D, each pixel lit by how much of it the line covers.
+        Precise
+    }
+
+    /// <summary>
+    /// What the glass does under the mouse.
+    /// </summary>
+    public enum RimHover
+    {
+        None,
+        // The rim lights up around the pointer.
+        Spotlight,
+        // The rim glows while the pointer is over the element.
+        Glow,
+        // A soft highlight on the glass follows the pointer.
+        Sheen,
+        All
+    }
+
+    /// <summary>
+    /// The chat's own header - the title bar over the messages together with the pinned message,
+    /// the translate bar and the rest under it, as one element. The glass ones let the messages
+    /// scroll beneath and blur them.
+    /// </summary>
+    public enum ChatHeaderStyle
+    {
+        Original,
+        Glass,
+        FadingGlass,
+        Capsule
+    }
+
+    /// <summary>
+    /// The hairlines between parts of the interface. Dark and light are told apart by the
+    /// line's own colour, whatever the theme.
+    /// </summary>
+    public enum SeparatorMode
+    {
+        Original,
+        HideAll,
+        HideDark,
+        DarkToLight
+    }
+
+    /// <summary>
+    /// The shape of the header over a page; what it is made of is a GlassKind of its own.
+    /// </summary>
+    public enum HeaderStyle
+    {
+        Original,
+        Glass,
+        Capsule
+    }
+
+    public enum MessageTextStyle
+    {
+        Theme,
+        Brighter,
+        Softer
+    }
+
+    /// <summary>
+    /// What the glass does while its window is not the active one - next to a game, mostly.
+    /// </summary>
+    public enum GlassInactiveEffects
+    {
+        // Everything keeps going.
+        Always,
+        // The rim animations and the pointer effects stop until the window is active again.
+        PauseAnimations,
+        // As above, and the glows and the window's live blur are dropped too.
+        Economy
+    }
+
+    /// <summary>
+    /// The colour of what lies on the glass: the theme's, or light or dark as the glass itself is,
+    /// so that dark glass on the light theme does not carry black text.
+    /// </summary>
+    public enum GlassTextMode
+    {
+        Auto,
+        Theme
+    }
+
+    /// <summary>
+    /// The date and service pills: dark as Telegram has them whatever the theme, or the glass's.
+    /// </summary>
+    public enum ServicePillStyle
+    {
+        Dark,
+        Glass
+    }
+
+    /// <summary>
+    /// The rim of light glass on the light theme: the white edge of the glass, or a faint dark
+    /// line that keeps a floating capsule's outline on a white page.
+    /// </summary>
+    public enum LightThemeRim
+    {
+        Light,
+        DarkOutline
+    }
+
+    /// <summary>
+    /// The text on the retro terminals: white with a halo of the phosphor's colour, or in the
+    /// phosphor's colour itself, as a monochrome screen.
+    /// </summary>
+    public enum TerminalText
+    {
+        WhiteGlow,
+        Phosphor
+    }
+
     public enum AccentShade
     {
         Default,
@@ -90,12 +332,259 @@ namespace Telegram.Services.Settings
         public int Version { get; set; }
     }
 
+    /// <summary>
+    /// What can be rounded, in a few categories, each with the elements in it for those who want
+    /// to go further. Ids are what the settings are stored under.
+    /// </summary>
+    public static class RadiusTree
+    {
+        public const int Maximum = 28;
+
+        public const string Master = "Master";
+
+        public const string Headers = "Headers";
+        public const string ChatHeader = "ChatHeader";
+        public const string PageHeaders = "PageHeaders";
+        public const string ContentFrame = "ContentFrame";
+
+        public const string Cards = "Cards";
+        public const string SettingsItems = "SettingsItems";
+        public const string Preview = "Preview";
+
+        public const string Controls = "Controls";
+        public const string Fields = "Fields";
+        public const string GlyphButtons = "GlyphButtons";
+        public const string Composer = "Composer";
+        public const string ListItems = "ListItems";
+
+        public const string Overlays = "Overlays";
+
+        public const string ChatCapsules = "ChatCapsules";
+        public const string Reactions = "Reactions";
+        public const string Service = "Service";
+        public const string MediaButtons = "MediaButtons";
+
+        public static readonly (string Id, string Label, (string Id, string Label)[] Children)[] Categories =
+        {
+            (Headers, "Шапки й панелі", new[] { (ChatHeader, "Шапка чату"), (PageHeaders, "Шапки сторінок"), (ContentFrame, "Рамка вмісту вікна") }),
+            (Cards, "Пункти налаштувань і картки", new[] { (SettingsItems, "Пункти налаштувань"), (Preview, "Попередній перегляд") }),
+            (Controls, "Кнопки й поля вводу", new[] { (Fields, "Кнопки, поля й списки"), (GlyphButtons, "Кнопки-значки"), (Composer, "Поле вводу повідомлення"), (ListItems, "Пункти списків: чати, папки, таблиці") }),
+            (Overlays, "Меню й спливаючі вікна", System.Array.Empty<(string, string)>()),
+            (ChatCapsules, "Капсули в чаті", new[] { (Reactions, "Реакції"), (Service, "Дати й сервісні повідомлення"), (MediaButtons, "Кнопки на фото й відео") }),
+        };
+
+        public static string ParentOf(string id)
+        {
+            if (id == Master)
+            {
+                return null;
+            }
+
+            foreach (var category in Categories)
+            {
+                if (category.Id == id)
+                {
+                    return Master;
+                }
+
+                foreach (var child in category.Children)
+                {
+                    if (child.Id == id)
+                    {
+                        return category.Id;
+                    }
+                }
+            }
+
+            return Master;
+        }
+
+        public static System.Collections.Generic.IEnumerable<string> All()
+        {
+            yield return Master;
+
+            foreach (var category in Categories)
+            {
+                yield return category.Id;
+
+                foreach (var child in category.Children)
+                {
+                    yield return child.Id;
+                }
+            }
+        }
+    }
+
+    /// <summary>
+    /// Every setting of a rim, as one: the one the elements share, or - prefixed - the bubbles'
+    /// own, where a setting never changed falls back to the shared one.
+    /// </summary>
+    public sealed class RimProfile
+    {
+        private readonly AppearanceSettings _owner;
+        private readonly string _prefix;
+        private readonly System.Collections.Generic.Dictionary<string, int> _cache = new();
+
+        public RimProfile(AppearanceSettings owner, string prefix)
+        {
+            _owner = owner;
+            _prefix = prefix;
+        }
+
+        private bool IsShared => _prefix == null;
+
+        private int Get(string key, int fallback)
+        {
+            if (_cache.TryGetValue(key, out var value))
+            {
+                return value;
+            }
+
+            value = _owner.GetValueOrDefault(_prefix + key, int.MinValue);
+            if (value == int.MinValue)
+            {
+                return fallback;
+            }
+
+            _cache[key] = value;
+            return value;
+        }
+
+        private void Set(string key, int value)
+        {
+            _cache[key] = value;
+            _owner.AddOrUpdateValue(_prefix + key, value);
+        }
+
+        /// <summary>
+        /// Gives the bubbles' rim each setting it does not have yet, as the shared rim has it now.
+        /// Called when the bubbles get a rim of their own: from then on the two are apart, where
+        /// otherwise everything never set on the bubbles would go on following the shared rim.
+        /// </summary>
+        public void Snapshot()
+        {
+            if (IsShared)
+            {
+                return;
+            }
+
+            var color = _owner.RimCustomColor;
+
+            Keep("RimStyle", (int)_owner.RimStyle);
+            Keep("RimIntensity", _owner.RimIntensity);
+            Keep("RimColorMode", (int)_owner.RimColorMode);
+            Keep("RimCustomColor", unchecked((int)((uint)color.A << 24 | (uint)color.R << 16 | (uint)color.G << 8 | color.B)));
+            Keep("RimLight", (int)_owner.RimLight);
+            Keep("RimAnimation", (int)_owner.RimAnimation);
+            Keep("RimAnimationIntensity", _owner.RimAnimationIntensity);
+            Keep("RimWidth", _owner.RimWidth);
+            Keep("RimSmoothing", (int)_owner.RimSmoothing);
+            Keep("RimHover", (int)_owner.RimHover);
+            Keep("RimHoverIntensity", _owner.RimHoverIntensity);
+        }
+
+        private void Keep(string key, int value)
+        {
+            if (Get(key, int.MinValue) == int.MinValue)
+            {
+                Set(key, value);
+            }
+        }
+
+        public RimStyle Style
+        {
+            get => IsShared ? _owner.RimStyle : (RimStyle)Get("RimStyle", (int)_owner.RimStyle);
+            set { if (IsShared) _owner.RimStyle = value; else Set("RimStyle", (int)value); }
+        }
+
+        public int Intensity
+        {
+            get => IsShared ? _owner.RimIntensity : Math.Clamp(Get("RimIntensity", _owner.RimIntensity), 0, 200);
+            set { if (IsShared) _owner.RimIntensity = value; else Set("RimIntensity", Math.Clamp(value, 0, 200)); }
+        }
+
+        public RimColorMode ColorMode
+        {
+            get => IsShared ? _owner.RimColorMode : (RimColorMode)Get("RimColorMode", (int)_owner.RimColorMode);
+            set { if (IsShared) _owner.RimColorMode = value; else Set("RimColorMode", (int)value); }
+        }
+
+        public Windows.UI.Color CustomColor
+        {
+            get
+            {
+                if (IsShared)
+                {
+                    return _owner.RimCustomColor;
+                }
+
+                var shared = _owner.RimCustomColor;
+                var value = unchecked((uint)Get("RimCustomColor", unchecked((int)((uint)shared.A << 24 | (uint)shared.R << 16 | (uint)shared.G << 8 | shared.B))));
+                return Windows.UI.Color.FromArgb((byte)(value >> 24), (byte)(value >> 16), (byte)(value >> 8), (byte)value);
+            }
+            set
+            {
+                if (IsShared)
+                {
+                    _owner.RimCustomColor = value;
+                }
+                else
+                {
+                    Set("RimCustomColor", unchecked((int)((uint)value.A << 24 | (uint)value.R << 16 | (uint)value.G << 8 | value.B)));
+                }
+            }
+        }
+
+        public RimLight Light
+        {
+            get => IsShared ? _owner.RimLight : (RimLight)Get("RimLight", (int)_owner.RimLight);
+            set { if (IsShared) _owner.RimLight = value; else Set("RimLight", (int)value); }
+        }
+
+        public RimAnimation Animation
+        {
+            get => IsShared ? _owner.RimAnimation : (RimAnimation)Get("RimAnimation", (int)_owner.RimAnimation);
+            set { if (IsShared) _owner.RimAnimation = value; else Set("RimAnimation", (int)value); }
+        }
+
+        public int AnimationIntensity
+        {
+            get => IsShared ? _owner.RimAnimationIntensity : Math.Clamp(Get("RimAnimationIntensity", _owner.RimAnimationIntensity), 0, 100);
+            set { if (IsShared) _owner.RimAnimationIntensity = value; else Set("RimAnimationIntensity", Math.Clamp(value, 0, 100)); }
+        }
+
+        public int Width
+        {
+            get => IsShared ? _owner.RimWidth : Math.Clamp(Get("RimWidth", _owner.RimWidth), 50, 400);
+            set { if (IsShared) _owner.RimWidth = value; else Set("RimWidth", Math.Clamp(value, 50, 400)); }
+        }
+
+        public RimSmoothing Smoothing
+        {
+            get => IsShared ? _owner.RimSmoothing : (RimSmoothing)Get("RimSmoothing", (int)_owner.RimSmoothing);
+            set { if (IsShared) _owner.RimSmoothing = value; else Set("RimSmoothing", (int)value); }
+        }
+
+        public RimHover Hover
+        {
+            get => IsShared ? _owner.RimHover : (RimHover)Get("RimHover", (int)_owner.RimHover);
+            set { if (IsShared) _owner.RimHover = value; else Set("RimHover", (int)value); }
+        }
+
+        public int HoverIntensity
+        {
+            get => IsShared ? _owner.RimHoverIntensity : Math.Clamp(Get("RimHoverIntensity", _owner.RimHoverIntensity), 0, 100);
+            set { if (IsShared) _owner.RimHoverIntensity = value; else Set("RimHoverIntensity", Math.Clamp(value, 0, 100)); }
+        }
+    }
+
     public partial class AppearanceSettings : SettingsServiceBase
     {
         public AppearanceSettings()
             : base("Theme")
         {
             Migrate();
+            MigrateRadii();
         }
 
         private string _emojiSet;
@@ -287,6 +776,778 @@ namespace Telegram.Services.Settings
         }
 
         public int CornerRadius => BubbleRadius > 0 ? BubbleRadius < 15 ? BubbleRadius : 24 : 0;
+
+        /// <summary>
+        /// Raised when <see cref="WindowMaterial"/> changes, so that every open window can swap
+        /// its backdrop without a restart. Kept apart from the wallpaper event on purpose: a
+        /// blur-behind backdrop is restarted whenever it is applied, and a slider would make it
+        /// flicker on every step.
+        /// </summary>
+        public static event EventHandler MaterialChanged;
+
+        public static void RaiseMaterialChanged()
+        {
+            MaterialChanged?.Invoke(null, EventArgs.Empty);
+        }
+
+        /// <summary>
+        /// Raised when <see cref="BackgroundOpacity"/> changes. On a host with window materials it
+        /// recolours a single tint layer, so it is cheap enough to raise on every slider step.
+        /// </summary>
+        public static event EventHandler BackgroundOpacityChanged;
+
+        public static void RaiseBackgroundOpacityChanged()
+        {
+            BackgroundOpacityChanged?.Invoke(null, EventArgs.Empty);
+        }
+
+        /// <summary>
+        /// Raised when the window's glass settings were changed from outside the app - by GlassHub,
+        /// the one panel for all of the glass skins - so that an open appearance page shows the new
+        /// values instead of writing its stale ones back.
+        /// </summary>
+        public static event EventHandler ExternalChanged;
+
+        public static void RaiseExternalChanged()
+        {
+            ExternalChanged?.Invoke(null, EventArgs.Empty);
+        }
+
+        /// <summary>
+        /// GlassHub is there and takes the glass changes made here - set by the Win32 host's bridge
+        /// to it. The appearance page then shows where they go (<see cref="GlassHubAllMonitors"/>).
+        /// </summary>
+        public static bool IsGlassHubLinked { get; private set; }
+
+        public static void SetGlassHubLinked(bool linked)
+        {
+            if (IsGlassHubLinked != linked)
+            {
+                IsGlassHubLinked = linked;
+                RaiseExternalChanged();
+            }
+        }
+
+        #region GlassHub layer
+
+        // GlassHub's values lie over the user's own as a layer, and are never written into the
+        // settings (C-040): while the layer is on, the window material, the background opacity and
+        // the shared rim brightness read from it, and a change made in the app goes into it - and
+        // from there, through the Win32 host's bridge, to GlassHub - instead of into the settings.
+        // When GlassHub is gone the layer comes off and the user's own settings, untouched, are
+        // back (C-041). A key the layer has nothing for yet reads the user's own.
+
+        private static bool _glassHubLayer;
+        private static WindowMaterial? _hubWindowMaterial;
+        private static int? _hubBackgroundOpacity;
+        private static int? _hubRimIntensity;
+
+        /// <summary>GlassHub's layer is on: the glass settings read from and write to it.</summary>
+        public static bool HasGlassHubLayer => _glassHubLayer;
+
+        /// <summary>
+        /// Puts the layer on, empty - the user's own values show through until GlassHub's are
+        /// applied - or takes it off. The caller raises the events for what that changed.
+        /// </summary>
+        public static void SetGlassHubLayer(bool on)
+        {
+            _glassHubLayer = on;
+            _hubWindowMaterial = null;
+            _hubBackgroundOpacity = null;
+            _hubRimIntensity = null;
+        }
+
+        #endregion
+
+        /// <summary>
+        /// Raised when <see cref="WallpaperOpacity"/> changes.
+        /// </summary>
+        public static event EventHandler WallpaperOpacityChanged;
+
+        public static void RaiseWallpaperOpacityChanged()
+        {
+            WallpaperOpacityChanged?.Invoke(null, EventArgs.Empty);
+        }
+
+        private static int? _windowMaterial;
+        public WindowMaterial WindowMaterial
+        {
+            get
+            {
+                var material = _hubWindowMaterial ?? (WindowMaterial)(_windowMaterial ??= GetValueOrDefault("WindowMaterial", (int)WindowMaterial.BlurBehind));
+
+                // Mica and Mica Alt only ever showed a tinted wallpaper, never what is behind the
+                // window, so the Win32 host no longer offers them; a stored one becomes the blur.
+                // The UWP host has nothing but Mica, which is what any value other than None means
+                // there.
+                if (WindowContext.SupportsWindowMaterials && material is WindowMaterial.Mica or WindowMaterial.MicaAlt)
+                {
+                    return WindowMaterial.BlurBehind;
+                }
+
+                // So the UWP picker, which lists None and Mica, shows the one in effect.
+                if (!WindowContext.SupportsWindowMaterials && material != WindowMaterial.None)
+                {
+                    return WindowMaterial.Mica;
+                }
+
+                return material;
+            }
+            set
+            {
+                // GlassHub's layer, while it is on: see SetGlassHubLayer.
+                if (_glassHubLayer)
+                {
+                    _hubWindowMaterial = value;
+                }
+                else
+                {
+                    AddOrUpdateValue(ref _windowMaterial, "WindowMaterial", (int)value);
+                }
+            }
+        }
+
+        // Percent, 10-100, of the tint laid over the window material. 100 is fully opaque.
+        private static int? _backgroundOpacity;
+        public int BackgroundOpacity
+        {
+            get => _hubBackgroundOpacity ?? (_backgroundOpacity ??= Math.Clamp(GetValueOrDefault("BackgroundOpacity", 70), 10, 100));
+            set
+            {
+                if (_glassHubLayer)
+                {
+                    _hubBackgroundOpacity = Math.Clamp(value, 10, 100);
+                }
+                else
+                {
+                    AddOrUpdateValue(ref _backgroundOpacity, "BackgroundOpacity", Math.Clamp(value, 10, 100));
+                }
+            }
+        }
+
+        // Where a glass change made here goes in GlassHub: for Telegram on every monitor, or only
+        // for the monitor the window is on.
+        private static bool? _glassHubAllMonitors;
+        public bool GlassHubAllMonitors
+        {
+            get => _glassHubAllMonitors ??= GetValueOrDefault("GlassHubAllMonitors", true);
+            set => AddOrUpdateValue(ref _glassHubAllMonitors, "GlassHubAllMonitors", value);
+        }
+
+        public static event EventHandler PaneMaterialChanged;
+
+        public static void RaisePaneMaterialChanged()
+        {
+            PaneMaterialChanged?.Invoke(null, EventArgs.Empty);
+        }
+
+        #region Glass
+
+        // Each element's glass. The keys are new; the first read carries over what the earlier,
+        // per-element lists had chosen, mapped onto the one list.
+
+        private static int? _paneGlass;
+        public GlassKind PaneGlass
+        {
+            get => (GlassKind)(_paneGlass ??= GetValueOrDefault("PaneGlass", (int)(GetValueOrDefault("PaneMaterial", 0) switch
+            {
+                1 => GlassKind.Frosted,
+                2 => GlassKind.Clear,
+                3 => GlassKind.Solid,
+                _ => GlassKind.Original
+            })));
+            set => AddOrUpdateValue(ref _paneGlass, "PaneGlass", (int)value);
+        }
+
+        private static int? _headerGlass;
+        public GlassKind HeaderGlass
+        {
+            get => (GlassKind)(_headerGlass ??= GetValueOrDefault("HeaderGlass", (int)GlassKind.Clear));
+            set => AddOrUpdateValue(ref _headerGlass, "HeaderGlass", (int)value);
+        }
+
+        private static int? _chatHeaderGlass;
+        public GlassKind ChatHeaderGlass
+        {
+            get => (GlassKind)(_chatHeaderGlass ??= GetValueOrDefault("ChatHeaderGlass", (int)GlassKind.Frosted));
+            set => AddOrUpdateValue(ref _chatHeaderGlass, "ChatHeaderGlass", (int)value);
+        }
+
+        #region Corner radius
+
+        // A radius never set follows the one above it in RadiusTree - a category its master, an
+        // element its category - so the master moves everything nobody has touched, and leaves
+        // alone what someone has. "Set" is having a stored value; -1 is none.
+        private readonly System.Collections.Generic.Dictionary<string, int> _radii = new();
+
+        public int GetRadius(string id)
+        {
+            var own = GetOwnRadius(id);
+            if (own >= 0)
+            {
+                return own;
+            }
+
+            return RadiusTree.ParentOf(id) is string parent
+                ? GetRadius(parent)
+                : 16;
+        }
+
+        public int GetOwnRadius(string id)
+        {
+            if (!_radii.TryGetValue(id, out var value))
+            {
+                _radii[id] = value = GetValueOrDefault("Radius." + id, -1);
+            }
+
+            return value;
+        }
+
+        public void SetRadius(string id, int value)
+        {
+            value = value < 0 ? -1 : Math.Clamp(value, 0, RadiusTree.Maximum);
+            _radii[id] = value;
+            AddOrUpdateValue("Radius." + id, value);
+        }
+
+        /// <summary>
+        /// Before the tree there were three sliders - headers, cards, controls - and what they
+        /// were set to carries over onto those categories. Only while nothing in the tree has been
+        /// set: a radius chosen there since is the newer choice, and the old keys just go.
+        /// </summary>
+        private void MigrateRadii()
+        {
+            var legacy = new[] { ("HeaderRadius", RadiusTree.Headers), ("CardRadius", RadiusTree.Cards), ("ControlRadius", RadiusTree.Controls) };
+
+            var found = false;
+            foreach (var (key, _) in legacy)
+            {
+                found |= _container.ContainsKey(key);
+            }
+
+            if (!found)
+            {
+                return;
+            }
+
+            var untouched = true;
+            foreach (var id in RadiusTree.All())
+            {
+                if (_container.ContainsKey("Radius." + id))
+                {
+                    untouched = false;
+                    break;
+                }
+            }
+
+            foreach (var (key, id) in legacy)
+            {
+                var value = GetValueOrDefault(key, -1);
+                if (untouched && value >= 0)
+                {
+                    SetRadius(id, value);
+                }
+
+                _container.Remove(key);
+            }
+        }
+
+        // Every slider moves every radius at once.
+        private static bool? _radiusSync;
+        public bool RadiusSync
+        {
+            get => _radiusSync ??= GetValueOrDefault("RadiusSync", false);
+            set => AddOrUpdateValue(ref _radiusSync, "RadiusSync", value);
+        }
+
+        #endregion
+
+        // Percent, 0-150, of the theme's colours' saturation: 100 is the theme as it is, 0 grey.
+        private static int? _themeSaturation;
+        public int ThemeSaturation
+        {
+            get => _themeSaturation ??= Math.Clamp(GetValueOrDefault("ThemeSaturation", 100), 0, 150);
+            set => AddOrUpdateValue(ref _themeSaturation, "ThemeSaturation", Math.Clamp(value, 0, 150));
+        }
+
+        // The composer's fading glass: percent of its kind's blur, and how far above the
+        // composer it fades out, in pixels.
+        private static int? _inputBlur;
+        public int InputBlur
+        {
+            get => _inputBlur ??= Math.Clamp(GetValueOrDefault("InputBlur", 100), 0, 200);
+            set => AddOrUpdateValue(ref _inputBlur, "InputBlur", Math.Clamp(value, 0, 200));
+        }
+
+        private static int? _inputFadeHeight;
+        public int InputFadeHeight
+        {
+            get => _inputFadeHeight ??= Math.Clamp(GetValueOrDefault("InputFadeHeight", 24), 0, 160);
+            set => AddOrUpdateValue(ref _inputFadeHeight, "InputFadeHeight", Math.Clamp(value, 0, 160));
+        }
+
+        // The composer's own fill under glass, percent: how much it stands out from the glass.
+        private static int? _inputFill;
+        public int InputFill
+        {
+            get => _inputFill ??= Math.Clamp(GetValueOrDefault("InputFill", 45), 0, 100);
+            set => AddOrUpdateValue(ref _inputFill, "InputFill", Math.Clamp(value, 0, 100));
+        }
+
+        private static int? _inputStyle;
+        public InputStyle InputStyle
+        {
+            get => (InputStyle)(_inputStyle ??= GetValueOrDefault("InputStyle", (int)InputStyle.Capsule));
+            set => AddOrUpdateValue(ref _inputStyle, "InputStyle", (int)value);
+        }
+
+        private static int? _inputGlass;
+        public GlassKind InputGlass
+        {
+            get => (GlassKind)(_inputGlass ??= GetValueOrDefault("InputGlass", (int)GlassKind.Frosted));
+            set => AddOrUpdateValue(ref _inputGlass, "InputGlass", (int)value);
+        }
+
+        // Every other text field: search boxes, the forms in settings and popups.
+        private static int? _fieldGlass;
+        public GlassKind FieldGlass
+        {
+            get => (GlassKind)(_fieldGlass ??= GetValueOrDefault("FieldGlass", (int)GlassKind.Original));
+            set => AddOrUpdateValue(ref _fieldGlass, "FieldGlass", (int)value);
+        }
+
+        private static int? _footerGlass;
+        public GlassKind FooterGlass
+        {
+            get => (GlassKind)(_footerGlass ??= GetValueOrDefault("FooterGlass", (int)GlassKind.Frosted));
+            set => AddOrUpdateValue(ref _footerGlass, "FooterGlass", (int)value);
+        }
+
+        private static int? _bubbleGlass;
+        public GlassKind BubbleGlass
+        {
+            get => (GlassKind)(_bubbleGlass ??= GetValueOrDefault("BubbleGlass", (int)(GetValueOrDefault("BubbleStyle", 0) switch
+            {
+                1 => GlassKind.Clear,
+                2 => GlassKind.Frosted,
+                3 => GlassKind.Glow,
+                4 => GlassKind.Liquid,
+                5 => GlassKind.Terminal,
+                _ => GlassKind.Original
+            })));
+            set => AddOrUpdateValue(ref _bubbleGlass, "BubbleGlass", (int)value);
+        }
+
+        private static int? _reactionGlass;
+        public GlassKind ReactionGlass
+        {
+            get => (GlassKind)(_reactionGlass ??= GetValueOrDefault("ReactionGlass", (int)(GetValueOrDefault("ReactionStyle", 0) switch
+            {
+                1 => GlassKind.Clear,
+                2 => GlassKind.Glow,
+                _ => GlassKind.Original
+            })));
+            set => AddOrUpdateValue(ref _reactionGlass, "ReactionGlass", (int)value);
+        }
+
+        private static int? _serviceGlass;
+        public GlassKind ServiceGlass
+        {
+            get => (GlassKind)(_serviceGlass ??= GetValueOrDefault("ServiceGlass", (int)(GetValueOrDefault("ServiceStyle", 0) switch
+            {
+                1 => GlassKind.Dark,
+                2 => GlassKind.Light,
+                3 => GlassKind.Clear,
+                _ => GlassKind.Original
+            })));
+            set => AddOrUpdateValue(ref _serviceGlass, "ServiceGlass", (int)value);
+        }
+
+        private static int? _rimStyle;
+        public RimStyle RimStyle
+        {
+            get => (RimStyle)(_rimStyle ??= GetValueOrDefault("RimStyle", (int)RimStyle.Thin));
+            set => AddOrUpdateValue(ref _rimStyle, "RimStyle", (int)value);
+        }
+
+        private static int? _rimColorMode;
+        public RimColorMode RimColorMode
+        {
+            get => (RimColorMode)(_rimColorMode ??= GetValueOrDefault("RimColorMode", (int)RimColorMode.Auto));
+            set => AddOrUpdateValue(ref _rimColorMode, "RimColorMode", (int)value);
+        }
+
+        public Windows.UI.Color RimCustomColor
+        {
+            get => GetColor("RimCustomColor", 0xFFB4C8FF);
+            set => SetColor("RimCustomColor", value);
+        }
+
+        private static int? _rimLight;
+        public RimLight RimLight
+        {
+            get => (RimLight)(_rimLight ??= GetValueOrDefault("RimLight", (int)RimLight.Style));
+            set => AddOrUpdateValue(ref _rimLight, "RimLight", (int)value);
+        }
+
+        private static int? _rimAnimation;
+        public RimAnimation RimAnimation
+        {
+            get => (RimAnimation)(_rimAnimation ??= GetValueOrDefault("RimAnimation", (int)RimAnimation.None));
+            set => AddOrUpdateValue(ref _rimAnimation, "RimAnimation", (int)value);
+        }
+
+        // The bubbles' rim set apart from the one the headers and panels share.
+        private static bool? _separateBubbleRim;
+        public bool SeparateBubbleRim
+        {
+            get => _separateBubbleRim ??= GetValueOrDefault("SeparateBubbleRim", false);
+            set => AddOrUpdateValue(ref _separateBubbleRim, "SeparateBubbleRim", value);
+        }
+
+        private RimProfile _sharedRim;
+        private RimProfile _bubbleRim;
+
+        public RimProfile SharedRim => _sharedRim ??= new RimProfile(this, null);
+
+        public RimProfile BubbleRim => _bubbleRim ??= new RimProfile(this, "Bubble");
+
+        /// <summary>
+        /// The rim an element is drawn with: the bubbles' own when they have one.
+        /// </summary>
+        public RimProfile RimFor(bool bubbles)
+        {
+            return bubbles && SeparateBubbleRim ? BubbleRim : SharedRim;
+        }
+
+        // The settings card under the appearance preview.
+        private static bool? _previewHaze;
+        public bool PreviewHaze
+        {
+            get => _previewHaze ??= GetValueOrDefault("PreviewHaze", true);
+            set => AddOrUpdateValue(ref _previewHaze, "PreviewHaze", value);
+        }
+
+        private static int? _rimSmoothing;
+        public RimSmoothing RimSmoothing
+        {
+            get => (RimSmoothing)(_rimSmoothing ??= GetValueOrDefault("RimSmoothing", (int)RimSmoothing.Precise));
+            set => AddOrUpdateValue(ref _rimSmoothing, "RimSmoothing", (int)value);
+        }
+
+        private static int? _rimHover;
+        public RimHover RimHover
+        {
+            get => (RimHover)(_rimHover ??= GetValueOrDefault("RimHover", (int)RimHover.None));
+            set => AddOrUpdateValue(ref _rimHover, "RimHover", (int)value);
+        }
+
+        // Percents, 0-100, of how strongly the rim animations and the pointer effects show.
+        private static int? _rimAnimationIntensity;
+        public int RimAnimationIntensity
+        {
+            get => _rimAnimationIntensity ??= Math.Clamp(GetValueOrDefault("RimAnimationIntensity", 100), 0, 100);
+            set => AddOrUpdateValue(ref _rimAnimationIntensity, "RimAnimationIntensity", Math.Clamp(value, 0, 100));
+        }
+
+        private static int? _rimHoverIntensity;
+        public int RimHoverIntensity
+        {
+            get => _rimHoverIntensity ??= Math.Clamp(GetValueOrDefault("RimHoverIntensity", 70), 0, 100);
+            set => AddOrUpdateValue(ref _rimHoverIntensity, "RimHoverIntensity", Math.Clamp(value, 0, 100));
+        }
+
+        // Percent, 50-400, of the rim's usual thickness.
+        private static int? _rimWidth;
+        public int RimWidth
+        {
+            get => _rimWidth ??= Math.Clamp(GetValueOrDefault("RimWidth", 100), 50, 400);
+            set => AddOrUpdateValue(ref _rimWidth, "RimWidth", Math.Clamp(value, 50, 400));
+        }
+
+        // Which elements get a rim at all.
+        private static bool? _rimOnBubbles;
+        public bool RimOnBubbles
+        {
+            get => _rimOnBubbles ??= GetValueOrDefault("RimOnBubbles", true);
+            set => AddOrUpdateValue(ref _rimOnBubbles, "RimOnBubbles", value);
+        }
+
+        private static bool? _rimOnReactions;
+        public bool RimOnReactions
+        {
+            get => _rimOnReactions ??= GetValueOrDefault("RimOnReactions", true);
+            set => AddOrUpdateValue(ref _rimOnReactions, "RimOnReactions", value);
+        }
+
+        private static bool? _rimOnPanels;
+        public bool RimOnPanels
+        {
+            get => _rimOnPanels ??= GetValueOrDefault("RimOnPanels", true);
+            set => AddOrUpdateValue(ref _rimOnPanels, "RimOnPanels", value);
+        }
+
+        // Percents, 0-100, of the effects: how bright the rim, how strong the lamp glow and the
+        // inner light, how visible the scanlines, how far the blur reaches.
+        private static int? _rimIntensity;
+        public int RimIntensity
+        {
+            get => _hubRimIntensity ?? (_rimIntensity ??= Math.Clamp(GetValueOrDefault("RimIntensity", 60), 0, 200));
+            set
+            {
+                // GlassHub's edge, while its layer is on: see SetGlassHubLayer.
+                if (_glassHubLayer)
+                {
+                    _hubRimIntensity = Math.Clamp(value, 0, 200);
+                }
+                else
+                {
+                    AddOrUpdateValue(ref _rimIntensity, "RimIntensity", Math.Clamp(value, 0, 200));
+                }
+            }
+        }
+
+        private static int? _glowIntensity;
+        public int GlowIntensity
+        {
+            get => _glowIntensity ??= Math.Clamp(GetValueOrDefault("GlowIntensity", 50), 0, 100);
+            set => AddOrUpdateValue(ref _glowIntensity, "GlowIntensity", Math.Clamp(value, 0, 100));
+        }
+
+        // Percents, 0-100, of each glow on its own: of the text in the bubbles, of the emoji and
+        // the count in the reaction capsules, of the glowing rims - neon and the glowing style.
+        private static int? _bubbleGlowIntensity;
+        public int BubbleGlowIntensity
+        {
+            get => _bubbleGlowIntensity ??= Math.Clamp(GetValueOrDefault("BubbleGlowIntensity", GlowIntensity), 0, 100);
+            set => AddOrUpdateValue(ref _bubbleGlowIntensity, "BubbleGlowIntensity", Math.Clamp(value, 0, 100));
+        }
+
+        private static int? _reactionGlowIntensity;
+        public int ReactionGlowIntensity
+        {
+            get => _reactionGlowIntensity ??= Math.Clamp(GetValueOrDefault("ReactionGlowIntensity", 70), 0, 100);
+            set => AddOrUpdateValue(ref _reactionGlowIntensity, "ReactionGlowIntensity", Math.Clamp(value, 0, 100));
+        }
+
+        private static int? _rimGlowIntensity;
+        public int RimGlowIntensity
+        {
+            get => _rimGlowIntensity ??= Math.Clamp(GetValueOrDefault("RimGlowIntensity", 60), 0, 100);
+            set => AddOrUpdateValue(ref _rimGlowIntensity, "RimGlowIntensity", Math.Clamp(value, 0, 100));
+        }
+
+        private static int? _scanlineIntensity;
+        public int ScanlineIntensity
+        {
+            get => _scanlineIntensity ??= Math.Clamp(GetValueOrDefault("ScanlineIntensity", 40), 0, 100);
+            set => AddOrUpdateValue(ref _scanlineIntensity, "ScanlineIntensity", Math.Clamp(value, 0, 100));
+        }
+
+        private static int? _blurIntensity;
+        public int BlurIntensity
+        {
+            get => _blurIntensity ??= Math.Clamp(GetValueOrDefault("BlurIntensity", 60), 0, 100);
+            set => AddOrUpdateValue(ref _blurIntensity, "BlurIntensity", Math.Clamp(value, 0, 100));
+        }
+
+        private static int? _inactiveEffects;
+        public GlassInactiveEffects InactiveEffects
+        {
+            get => (GlassInactiveEffects)(_inactiveEffects ??= GetValueOrDefault("InactiveEffects", (int)GlassInactiveEffects.PauseAnimations));
+            set => AddOrUpdateValue(ref _inactiveEffects, "InactiveEffects", (int)value);
+        }
+
+        private static int? _glassText;
+        public GlassTextMode GlassText
+        {
+            get => (GlassTextMode)(_glassText ??= GetValueOrDefault("GlassText", (int)GlassTextMode.Auto));
+            set => AddOrUpdateValue(ref _glassText, "GlassText", (int)value);
+        }
+
+        private static int? _servicePills;
+        public ServicePillStyle ServicePills
+        {
+            get => (ServicePillStyle)(_servicePills ??= GetValueOrDefault("ServicePills", (int)ServicePillStyle.Dark));
+            set => AddOrUpdateValue(ref _servicePills, "ServicePills", (int)value);
+        }
+
+        // How much the glass behind text - the headers, the footer, the composer - tones down
+        // bright content under it: 0 none, 1 some, 2 a lot.
+        private static int? _panelReadability;
+        public int PanelReadability
+        {
+            get => _panelReadability ??= Math.Clamp(GetValueOrDefault("PanelReadability", 1), 0, 2);
+            set => AddOrUpdateValue(ref _panelReadability, "PanelReadability", Math.Clamp(value, 0, 2));
+        }
+
+        private static int? _lightThemeRim;
+        public LightThemeRim LightThemeRim
+        {
+            get => (LightThemeRim)(_lightThemeRim ??= GetValueOrDefault("LightThemeRim", (int)LightThemeRim.Light));
+            set => AddOrUpdateValue(ref _lightThemeRim, "LightThemeRim", (int)value);
+        }
+
+        private static int? _terminalText;
+        public TerminalText TerminalText
+        {
+            get => (TerminalText)(_terminalText ??= GetValueOrDefault("TerminalText", (int)TerminalText.WhiteGlow));
+            set => AddOrUpdateValue(ref _terminalText, "TerminalText", (int)value);
+        }
+
+        private static bool? _rimOnService;
+        public bool RimOnService
+        {
+            get => _rimOnService ??= GetValueOrDefault("RimOnService", true);
+            set => AddOrUpdateValue(ref _rimOnService, "RimOnService", value);
+        }
+
+        /// <summary>
+        /// Raised for any glass change, element or effect; whatever draws glass redraws it.
+        /// </summary>
+        public static event EventHandler GlassChanged;
+
+        public static void RaiseGlassChanged()
+        {
+            GlassChanged?.Invoke(null, EventArgs.Empty);
+        }
+
+        #endregion
+
+        #region Message styles
+
+        // Percent, 20-100, of a glass bubble's fill.
+        private static int? _bubbleOpacity;
+        public int BubbleOpacity
+        {
+            get => _bubbleOpacity ??= Math.Clamp(GetValueOrDefault("BubbleOpacity", 70), 20, 100);
+            set => AddOrUpdateValue(ref _bubbleOpacity, "BubbleOpacity", Math.Clamp(value, 20, 100));
+        }
+
+        private static int? _messageTextStyle;
+        public MessageTextStyle MessageTextStyle
+        {
+            get => (MessageTextStyle)(_messageTextStyle ??= GetValueOrDefault("MessageTextStyle", (int)MessageTextStyle.Theme));
+            set => AddOrUpdateValue(ref _messageTextStyle, "MessageTextStyle", (int)value);
+        }
+
+        // Own colours for messages, taking over from whatever the app theme, its variant or a
+        // chat's theme would put there - outgoing gradients included.
+        private static bool? _useCustomMessageColors;
+        public bool UseCustomMessageColors
+        {
+            get => _useCustomMessageColors ??= GetValueOrDefault("UseCustomMessageColors", false);
+            set => AddOrUpdateValue(ref _useCustomMessageColors, "UseCustomMessageColors", value);
+        }
+
+        public Windows.UI.Color CustomIncomingColor
+        {
+            get => GetColor("CustomIncomingColor", 0xFF2B2B33);
+            set => SetColor("CustomIncomingColor", value);
+        }
+
+        public Windows.UI.Color CustomOutgoingColor
+        {
+            get => GetColor("CustomOutgoingColor", 0xFF6E57B8);
+            set => SetColor("CustomOutgoingColor", value);
+        }
+
+        public Windows.UI.Color CustomIncomingTextColor
+        {
+            get => GetColor("CustomIncomingTextColor", 0xFFF2F2F7);
+            set => SetColor("CustomIncomingTextColor", value);
+        }
+
+        public Windows.UI.Color CustomOutgoingTextColor
+        {
+            get => GetColor("CustomOutgoingTextColor", 0xFFFFFFFF);
+            set => SetColor("CustomOutgoingTextColor", value);
+        }
+
+        public Windows.UI.Color CustomReactionColor
+        {
+            get => GetColor("CustomReactionColor", 0xFF3C3C46);
+            set => SetColor("CustomReactionColor", value);
+        }
+
+        private Windows.UI.Color GetColor(string key, uint fallback)
+        {
+            var value = unchecked((uint)GetValueOrDefault(key, unchecked((int)fallback)));
+            return Windows.UI.Color.FromArgb((byte)(value >> 24), (byte)(value >> 16), (byte)(value >> 8), (byte)value);
+        }
+
+        private void SetColor(string key, Windows.UI.Color color)
+        {
+            AddOrUpdateValue(key, unchecked((int)((uint)color.A << 24 | (uint)color.R << 16 | (uint)color.G << 8 | color.B)));
+        }
+
+        /// <summary>
+        /// Raised whenever a message style or colour changes, for what draws its own fill - the
+        /// outgoing gradient - and has to resolve it again.
+        /// </summary>
+        public static event EventHandler MessageStyleChanged;
+
+        public static void RaiseMessageStyleChanged()
+        {
+            MessageStyleChanged?.Invoke(null, EventArgs.Empty);
+        }
+
+        #endregion
+
+        public static event EventHandler GlassHeaderChanged;
+
+        public static void RaiseGlassHeaderChanged()
+        {
+            GlassHeaderChanged?.Invoke(null, EventArgs.Empty);
+        }
+
+        // The header over a page: the original darker bar with a hairline, glass that fades out
+        // downwards so the page scrolls under it gradually, or a floating glass capsule like the
+        // settings cards. A header set by the earlier on/off switch carries over as glass.
+        private static int? _headerStyle;
+        public HeaderStyle HeaderStyle
+        {
+            get => (HeaderStyle)(_headerStyle ??= GetValueOrDefault("HeaderStyle",
+                (int)(GetValueOrDefault("IsGlassHeaderEnabled", false) ? HeaderStyle.Glass : HeaderStyle.Original)));
+            set => AddOrUpdateValue(ref _headerStyle, "HeaderStyle", (int)value);
+        }
+
+        // The chat header: the original translucent bar, glass the messages scroll under, glass
+        // that fades out downwards, or a floating glass capsule.
+        private static int? _chatHeaderStyle;
+        public ChatHeaderStyle ChatHeaderStyle
+        {
+            get => (ChatHeaderStyle)(_chatHeaderStyle ??= GetValueOrDefault("ChatHeaderStyle", (int)ChatHeaderStyle.Original));
+            set => AddOrUpdateValue(ref _chatHeaderStyle, "ChatHeaderStyle", (int)value);
+        }
+
+        // What happens to the hairlines between parts of the interface. The earlier on/off
+        // switch carries over as hiding them all.
+        private static int? _separatorMode;
+        public SeparatorMode SeparatorMode
+        {
+            get => (SeparatorMode)(_separatorMode ??= GetValueOrDefault("SeparatorMode",
+                (int)(GetValueOrDefault("HideSeparators", false) ? SeparatorMode.HideAll : SeparatorMode.Original)));
+            set => AddOrUpdateValue(ref _separatorMode, "SeparatorMode", (int)value);
+        }
+
+        // Off draws no wallpaper at all, whatever its opacity: the chat sits on the same glass as
+        // the rest of the window. Kept apart from the opacity so that turning it back on returns
+        // to the opacity it had.
+        private static bool? _isWallpaperEnabled;
+        public bool IsWallpaperEnabled
+        {
+            get => _isWallpaperEnabled ??= GetValueOrDefault("IsWallpaperEnabled", true);
+            set => AddOrUpdateValue(ref _isWallpaperEnabled, "IsWallpaperEnabled", value);
+        }
+
+        // Percent, 0-100, of the chat wallpaper. 0 leaves only the material behind the messages.
+        private static int? _wallpaperOpacity;
+        public int WallpaperOpacity
+        {
+            get => _wallpaperOpacity ??= Math.Clamp(GetValueOrDefault("WallpaperOpacity", 100), 0, 100);
+            set => AddOrUpdateValue(ref _wallpaperOpacity, "WallpaperOpacity", Math.Clamp(value, 0, 100));
+        }
 
         private bool? _isQuickReplySelected;
         public bool IsQuickReplySelected
