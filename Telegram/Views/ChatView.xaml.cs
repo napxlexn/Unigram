@@ -7755,17 +7755,46 @@ namespace Telegram.Views
                 : Services.Settings.GlassKind.Frosted;
 
             var full = style == Services.Settings.ChatHeaderStyle.Glass;
+            var capsule = style == Services.Settings.ChatHeaderStyle.Capsule;
+            var radius = full || _islandsDocked ? 0 : _islandsRadius;
 
             // Edge to edge for the glass style; the islands' own place otherwise.
             Header.Margin = full ? new Thickness() : new Thickness(_islandMargin, _islandMargin, _islandMargin, 0);
             Header.MaxWidth = full ? double.PositiveInfinity : _islandsWidth;
-            HeaderCard.CornerRadius = new CornerRadius(full || _islandsDocked ? 0 : _islandsRadius);
+            HeaderCard.CornerRadius = new CornerRadius(radius);
 
-            SmoothGlass.Attach(HeaderCard, kind, dark, rim: !full && AppSettings.Appearance.RimOnPanels, panel: true);
-            _headerGlass = SmoothGlass.IsAttached(HeaderCard);
+            // The capsule's glass is one piece behind the header and the bars; the other styles
+            // wear it on the header island and give the card its own.
+            var host = capsule ? CapsuleGlass : HeaderCard;
+
+            SmoothGlass.Detach(capsule ? HeaderCard : CapsuleGlass);
+            CapsuleGlass.CornerRadius = new CornerRadius(radius);
+            SmoothGlass.Attach(host, kind, dark, rim: !full && AppSettings.Appearance.RimOnPanels);
+            _headerGlass = SmoothGlass.IsAttached(host);
+
+            var joined = capsule && _headerGlass;
 
             HeaderCard.Background = _headerGlass ? null : _headerCardBackground;
-            ClipperOuter.CardBackground = _headerGlass ? CreateCardGlass(Glass.Resolve(kind, dark), dark) : _cardBackground;
+            ClipperOuter.CardBackground = joined ? null : _headerGlass ? CreateCardGlass(Glass.Resolve(kind, dark), dark) : _cardBackground;
+
+            // The bars sit inside the capsule, right under the header and clear of its rounded
+            // sides, and their hover fills take its radius less that inset.
+            ClipperOuter.LeadingSpacing = joined ? 0 : _islandSpacing;
+            ClipperOuter.CardCornerRadius = joined ? Math.Max(0, radius - CapsuleInset) : Math.Min(radius, 16);
+            _barsInset = joined ? CapsuleInset : 0;
+            UpdateForumLeftInset(_forumPlacement == ForumPlacement.Left);
+
+            CapsuleGlass.Visibility = joined ? Visibility.Visible : Visibility.Collapsed;
+            UpdateCapsuleGlass(joined);
+
+            if (!_capsuleClipHooked)
+            {
+                _capsuleClipHooked = true;
+                MessagesRoot.SizeChanged += MessagesRoot_SizeChanged;
+                MessagesRoot.LayoutUpdated += MessagesRoot_LayoutUpdated;
+            }
+
+            _capsuleClipDirty = true;
 
             // A shadow under glass shows through it as a dark smudge.
             _headerShadow.IsVisible = !_islandsDocked && !_headerGlass && !full;
@@ -7790,6 +7819,132 @@ namespace Telegram.Views
                 ContentPanel.Margin = ContentPanelMargin();
                 UpdateMessagesHeaderPadding();
             }
+        }
+
+        // How far the bars sit inside the capsule's sides, and how much glass it keeps below them.
+        private const float CapsuleInset = 4;
+
+        private float _barsInset;
+        private ExpressionAnimation _capsuleHeight;
+        private bool _capsuleClipHooked;
+
+        /// <summary>
+        /// The capsule's glass reaches from the top of the header island down to the bottom of the
+        /// card of bars, as the card moves: its height is an expression over the card's animated
+        /// bounds and the panel's own translation, so it grows and shrinks in step with every
+        /// slide. Laid out far taller than that, so the glass is always drawn as a nine-grid that
+        /// stretches to whatever height the expression gives it.
+        /// </summary>
+        private void UpdateCapsuleGlass(bool joined)
+        {
+            if (!joined)
+            {
+                return;
+            }
+
+            CapsuleGlass.Margin = new Thickness(Header.Margin.Left, -Header.Height, Header.Margin.Right, 0);
+            CapsuleGlass.MaxWidth = Header.MaxWidth;
+            CapsuleGlass.Height = 640;
+
+            if (_capsuleHeight == null)
+            {
+                var clipper = ElementComposition.GetElementVisual(ClipperOuter);
+
+                // The inset below the bars grows in over their first few pixels rather than
+                // appearing with them.
+                _capsuleHeight = clipper.Compositor.CreateExpressionAnimation(
+                    "header + Max(0, clipper.Translation.Y + bounds.Bottom) + inset * Clamp(bounds.Bottom / 8, 0, 1)");
+                _capsuleHeight.SetReferenceParameter("clipper", clipper);
+                _capsuleHeight.SetReferenceParameter("bounds", ClipperOuter.CardBounds);
+            }
+
+            _capsuleHeight.SetScalarParameter("header", (float)Header.Height);
+            _capsuleHeight.SetScalarParameter("inset", CapsuleInset);
+
+            SmoothGlass.BindHeight(CapsuleGlass, _capsuleHeight);
+        }
+
+        private bool _capsuleClipped;
+        private bool _capsuleClipDirty;
+
+        private void MessagesRoot_LayoutUpdated(object sender, object e)
+        {
+            if (_capsuleClipDirty)
+            {
+                _capsuleClipDirty = false;
+                UpdateCapsuleClip();
+            }
+        }
+
+        private void MessagesRoot_SizeChanged(object sender, SizeChangedEventArgs e)
+        {
+            UpdateCapsuleClip();
+        }
+
+        /// <summary>
+        /// Under the capsule the messages end where the capsule begins: nothing scrolls past it at
+        /// the top, nor round its rounded corners, nor down the strips beside it - the history's
+        /// edge follows the capsule's outline down to its bottom, and is the full width from there
+        /// on. Drawn for the height the bars are going to: a path cannot follow an animation, so
+        /// for the moment the card slides the clip is already where it will end.
+        /// </summary>
+        private void UpdateCapsuleClip()
+        {
+            var visual = ElementComposition.GetElementVisual(MessagesRoot);
+
+            var joined = CapsuleGlass.Visibility == Visibility.Visible;
+            if (!joined || MessagesRoot.ActualWidth < 1 || CapsuleGlass.ActualWidth < 1)
+            {
+                if (_capsuleClipped)
+                {
+                    _capsuleClipped = false;
+                    visual.Clip = null;
+                }
+
+                return;
+            }
+
+            Windows.Foundation.Point origin;
+            try
+            {
+                origin = CapsuleGlass.TransformToVisual(MessagesRoot).TransformPoint(default);
+            }
+            catch
+            {
+                return;
+            }
+
+            var bars = ClipperOuter.Visibility == Visibility.Visible && BarsHeight > 0
+                ? BarsHeight + CapsuleInset
+                : 0;
+
+            var width = (float)MessagesRoot.ActualWidth;
+            var left = (float)origin.X;
+            var right = left + (float)CapsuleGlass.ActualWidth;
+            var top = (float)origin.Y;
+            var bottom = top + (float)Header.Height + bars;
+            var radius = (float)Math.Min(CapsuleGlass.CornerRadius.TopLeft, (bottom - top) / 2);
+            var far = bottom + 8192;
+
+            using var builder = new CanvasPathBuilder(Microsoft.Graphics.Canvas.CanvasDevice.GetSharedDevice());
+            builder.BeginFigure(0, far);
+            builder.AddLine(0, bottom);
+            builder.AddLine(left + radius, bottom);
+            builder.AddArc(new Vector2(left, bottom - radius), radius, radius, 0, CanvasSweepDirection.Clockwise, CanvasArcSize.Small);
+            builder.AddLine(left, top + radius);
+            builder.AddArc(new Vector2(left + radius, top), radius, radius, 0, CanvasSweepDirection.Clockwise, CanvasArcSize.Small);
+            builder.AddLine(right - radius, top);
+            builder.AddArc(new Vector2(right, top + radius), radius, radius, 0, CanvasSweepDirection.Clockwise, CanvasArcSize.Small);
+            builder.AddLine(right, bottom - radius);
+            builder.AddArc(new Vector2(right - radius, bottom), radius, radius, 0, CanvasSweepDirection.Clockwise, CanvasArcSize.Small);
+            builder.AddLine(width, bottom);
+            builder.AddLine(width, far);
+            builder.EndFigure(CanvasFigureLoop.Closed);
+
+            var compositor = visual.Compositor;
+            var geometry = compositor.CreatePathGeometry(new CompositionPath(CanvasGeometry.CreatePath(builder)));
+            visual.Clip = compositor.CreateGeometricClip(geometry);
+            _capsuleClipped = true;
         }
 
         // The panel of messages reaches up behind the header by its inset; the composer's own
@@ -8507,18 +8662,21 @@ namespace Telegram.Views
             UpdateNewestOldestItemAsFooterHeader(_newestItemAsFooterNeeded, ViewModel.IsNewestSliceLoaded, ref _newestItem, ref _newestItemAsFooter, ^1, clear);
         }
 
-        // The header's own height too where the messages go on under its glass.
-        public float AnimatedHeight => _headerInset + (ClipperOuter.Visibility == Visibility.Visible
-            ? GroupCall.AnimatedHeight
+        // The bars on the card under the header, at the height they are going to.
+        private float BarsHeight => GroupCall.AnimatedHeight
             + JoinRequests.AnimatedHeight
             + TranslateHeader.AnimatedHeight
             + ActionBar.AnimatedHeight
             + ConnectedBot.AnimatedHeight
             + PinnedMessage.AnimatedHeight
             + AccountInfoHeader.AnimatedHeight
-            + Sponsored.AnimatedHeight
+            + Sponsored.AnimatedHeight;
+
+        // The header's own height too where the messages go on under its glass.
+        public float AnimatedHeight => _headerInset + (ClipperOuter.Visibility == Visibility.Visible
+            ? BarsHeight
             + (_forumPlacement == ForumPlacement.Top ? ForumIslandHeight : 0)
-            + (ClipperOuter.IsEmpty ? 0 : (float)ClipperOuter.LeadingSpacing)
+            + (ClipperOuter.IsEmpty ? 0 : (float)ClipperOuter.LeadingSpacing + _barsInset)
             : 0);
 
         public bool HasMessagesPadding => _messagesHeaderRootPadding > 0;
@@ -8567,6 +8725,9 @@ namespace Telegram.Views
 
         public void UpdateMessagesHeaderPadding(float padding, bool animate, float scrollBar)
         {
+            // Every change of the bars passes here, padding or not: the capsule's clip follows.
+            _capsuleClipDirty = true;
+
             if (ViewModel.IsSavedMessagesTab)
             {
                 return;
@@ -8592,6 +8753,7 @@ namespace Telegram.Views
 
                 MessagesRoot.Margin = new Thickness(0, padding, 0, -padding);
                 MessagesOverlay.Margin = new Thickness(0, padding, 0, 0);
+
                 MessagesStickyPhoto.Margin = new Thickness(0, 0, 0, padding);
 
                 if (animate)
@@ -8987,7 +9149,7 @@ namespace Telegram.Views
 
             MessagesRoot.Padding = new Thickness(messages, 0, 0, 0);
             MessagesOverlay.Padding = new Thickness(messages, 0, 0, 0);
-            ClipperOuter.Margin = new Thickness(_islandMargin + headers, 0, _islandMargin, 0);
+            ClipperOuter.Margin = new Thickness(_islandMargin + headers + _barsInset, 0, _islandMargin + _barsInset, 0);
         }
 
         private void DockForumNavigation(ForumPlacement edge)

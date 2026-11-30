@@ -87,6 +87,22 @@ namespace Telegram.Controls.Media
         /// </summary>
         public static bool IsAttached(Border host) => host?.Tag is Attachment;
 
+        /// <summary>
+        /// Lets the glass's height follow a composition expression rather than the host's layout,
+        /// for glass that has to keep pace with something animated in composition: the capsule
+        /// header grows with the card of bars under it as the card slides. The host is laid out
+        /// taller than the glass will ever be, so that the outline is always drawn as a nine-grid
+        /// and stretches; only the layers that stretch that way follow - the fill, and the rim
+        /// where it is drawn precisely. Null hands the height back to the layout.
+        /// </summary>
+        public static void BindHeight(Border host, ExpressionAnimation height)
+        {
+            if (host?.Tag is Attachment attachment)
+            {
+                attachment.BindHeight(height);
+            }
+        }
+
         public static void Detach(Border host)
         {
             if (host?.Tag is Attachment attachment)
@@ -1160,7 +1176,70 @@ namespace Telegram.Controls.Media
                 Update(sender as Border);
             }
 
+            // The height from BindHeight, or null for the host's own.
+            private ExpressionAnimation _height;
+
+            public void BindHeight(ExpressionAnimation height)
+            {
+                _height = height;
+
+                if (_height == null && _host != null)
+                {
+                    foreach (var layer in _layers)
+                    {
+                        layer.StopAnimation("Size.Y");
+                    }
+
+                    _rim?.StopAnimation("Size.Y");
+                    _rimPrecise?.StopAnimation("Size.Y");
+
+                    foreach (var vertical in _verticals)
+                    {
+                        vertical.StopAnimation("EndPoint.Y");
+                    }
+
+                    _coverageKey = null;
+                    Update(_host);
+                    return;
+                }
+
+                ApplyHeight();
+            }
+
+            // After every Update, which sets the sizes from the layout: a started animation wins
+            // over them.
+            private void ApplyHeight()
+            {
+                if (_height == null || _closed)
+                {
+                    return;
+                }
+
+                foreach (var layer in _layers)
+                {
+                    layer.StartAnimation("Size.Y", _height);
+                }
+
+                _rim?.StartAnimation("Size.Y", _height);
+                _rimPrecise?.StartAnimation("Size.Y", _height);
+
+                // The light that runs top to bottom ends at the glass's bottom, not the host's.
+                if (_light is not RimLight.BottomUp and not RimLight.Diagonal)
+                {
+                    foreach (var vertical in _verticals)
+                    {
+                        vertical.StartAnimation("EndPoint.Y", _height);
+                    }
+                }
+            }
+
             public void Update(Border host)
+            {
+                UpdateLayout(host);
+                ApplyHeight();
+            }
+
+            private void UpdateLayout(Border host)
             {
                 if (host == null || _closed)
                 {

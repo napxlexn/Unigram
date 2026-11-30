@@ -810,6 +810,16 @@
                         MinHeight="{ThemeResource TelegramToolBarHeight}" />
             </Grid>
 
+            <!-- The fork's capsule header: one glass behind the header and the card of bars,
+                 reaching up behind the header and growing with the card as it slides. Under
+                 the bars, which a glass over them would blur away. -->
+            <Border x:Name="CapsuleGlass"
+                    IsHitTestVisible="False"
+                    VerticalAlignment="Top"
+                    Visibility="Collapsed"
+                    Canvas.ZIndex="2"
+                    Grid.Row="2" />
+
             <controls:SlidePanel x:Name="ClipperOuter"
                                  CardBackground="{ThemeResource PageSubHeaderBackgroundBrush2}"
                                  CardCornerRadius="16"

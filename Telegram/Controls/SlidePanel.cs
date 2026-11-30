@@ -396,6 +396,18 @@ namespace Telegram.Controls
         // the only child slides up when it hides.
         private float _cardTravel;
 
+        private ExpressionAnimation _cardTopAnimation;
+        private ExpressionAnimation _cardBottomAnimation;
+
+        /// <summary>
+        /// Where the card is, in the panel's coordinates, as it moves: "Top" and "Bottom" follow
+        /// the visible top of the first child and the bottom of the last through the same
+        /// expressions the card itself is drawn with, and "Opacity" its fade; all 0 while no child
+        /// is shown. For something outside the panel that has to keep pace with it - the fork's
+        /// capsule header grows around the card rather than sitting over it.
+        /// </summary>
+        public CompositionPropertySet CardBounds { get; }
+
         public SlidePanel()
         {
             _cardShadowHost = new Border { IsHitTestVisible = false };
@@ -414,6 +426,11 @@ namespace Telegram.Controls
             _cardVisual = ElementComposition.GetElementVisual(_card);
             _cardGeometry = _cardVisual.Compositor.CreateRoundedRectangleGeometry();
             _cardVisual.Clip = _cardVisual.Compositor.CreateGeometricClip(_cardGeometry);
+
+            CardBounds = _cardVisual.Compositor.CreatePropertySet();
+            CardBounds.InsertScalar("Top", 0);
+            CardBounds.InsertScalar("Bottom", 0);
+            CardBounds.InsertScalar("Opacity", 0);
 
             // Its own event, so the subscription cannot outlive the panel.
             ActualThemeChanged += OnActualThemeChanged;
@@ -681,6 +698,13 @@ namespace Telegram.Controls
 
                 card.StopAnimation("Opacity");
 
+                CardBounds.StopAnimation("Top");
+                CardBounds.StopAnimation("Bottom");
+                CardBounds.StopAnimation("Opacity");
+                CardBounds.InsertScalar("Top", 0);
+                CardBounds.InsertScalar("Bottom", 0);
+                CardBounds.InsertScalar("Opacity", 0);
+
                 if (_cardShadow != null)
                 {
                     _cardShadow.StopAnimation("Offset");
@@ -725,6 +749,16 @@ namespace Telegram.Controls
             _cardGeometry.StartAnimation("Offset", _cardOffsetAnimation);
             _cardGeometry.StartAnimation("Size", _cardSizeAnimation);
             card.StartAnimation("Opacity", _cardOpacityAnimation);
+
+            _cardTopAnimation ??= compositor.CreateExpressionAnimation(top);
+            _cardBottomAnimation ??= compositor.CreateExpressionAnimation(bottom);
+
+            SetCardParameters(_cardTopAnimation, first, last, card);
+            SetCardParameters(_cardBottomAnimation, first, last, card);
+
+            CardBounds.StartAnimation("Top", _cardTopAnimation);
+            CardBounds.StartAnimation("Bottom", _cardBottomAnimation);
+            CardBounds.StartAnimation("Opacity", _cardOpacityAnimation);
 
             _cardShadow.IsVisible = _isCardShadowVisible;
             _cardShadow.StartAnimation("Offset", _cardShadowOffsetAnimation);
