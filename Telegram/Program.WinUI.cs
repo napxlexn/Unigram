@@ -67,6 +67,13 @@ namespace Telegram
         /// </summary>
         public static bool EndedUnresponsiveInstance { get; private set; }
 
+        /// <summary>
+        /// Whether the system composition engine took: the window's materials are drawn the
+        /// Win32 host's way on it - DWM's blur-behind under an in-app tint - and the WinUI way on
+        /// the in-process one. See Host/WindowBackdrop.cs.
+        /// </summary>
+        public static bool UsesSystemCompositor { get; private set; }
+
         [STAThread]
         static void Main(string[] args)
         {
@@ -130,6 +137,8 @@ namespace Telegram
                 var unlocked = FeatureTokenGenerator.TryUnlockFeature("com.microsoft.windows.composition.engine");
                 var engine = unlocked && CompositionEngine.TrySetProcessEngine(CompositionEngineType.System);
                 Logger.Info($"System composition engine: unlocked {unlocked}, set {engine}");
+
+                UsesSystemCompositor = engine;
             }
 
             Application.Start(p =>

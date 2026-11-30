@@ -193,11 +193,23 @@ namespace Telegram.Host
             base.OnTargetDisconnected(disconnectedTarget);
         }
 
-        private static global::Windows.UI.Composition.Compositor SystemCompositor()
+        internal static global::Windows.UI.Composition.Compositor SystemCompositor()
         {
             if (_compositor != null)
             {
                 return _compositor;
+            }
+
+            // The system composition engine gives the thread a Windows.System queue of its own,
+            // and then making another fails; the compositor just needs one to be there.
+            try
+            {
+                _compositor = new global::Windows.UI.Composition.Compositor();
+                return _compositor;
+            }
+            catch
+            {
+                // No queue yet: the in-process engine's thread has only the Windows App SDK one.
             }
 
             if (_queueController == IntPtr.Zero)
@@ -226,6 +238,34 @@ namespace Telegram.Host
             }
 
             return _compositor;
+        }
+    }
+
+    /// <summary>
+    /// A backdrop that draws nothing, for the system composition engine: the window's content is
+    /// laid on a clear brush, so what DWM puts behind the window - the blur-behind accent, a
+    /// system backdrop - shows through, as on the Win32 host.
+    /// </summary>
+    internal sealed partial class ClearBackdrop : SystemBackdrop
+    {
+        protected override void OnTargetConnected(ICompositionSupportsSystemBackdrop connectedTarget, XamlRoot xamlRoot)
+        {
+            base.OnTargetConnected(connectedTarget, xamlRoot);
+
+            var compositor = BlurBackdrop.SystemCompositor();
+            if (compositor != null)
+            {
+                connectedTarget.SystemBackdrop = compositor.CreateColorBrush(Windows.UI.Color.FromArgb(0, 0, 0, 0));
+            }
+        }
+
+        protected override void OnTargetDisconnected(ICompositionSupportsSystemBackdrop disconnectedTarget)
+        {
+            var brush = disconnectedTarget.SystemBackdrop;
+            disconnectedTarget.SystemBackdrop = null;
+            brush?.Dispose();
+
+            base.OnTargetDisconnected(disconnectedTarget);
         }
     }
 }

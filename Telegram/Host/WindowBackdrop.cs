@@ -6,6 +6,9 @@
 //
 
 using System;
+using System.Collections.Generic;
+using System.Runtime.CompilerServices;
+using System.Runtime.InteropServices;
 using Microsoft.UI.Composition.SystemBackdrops;
 using Telegram.Navigation;
 using Telegram.Services;
@@ -16,11 +19,19 @@ using Windows.UI.ViewManagement;
 namespace Telegram.Host
 {
     /// <summary>
-    /// The window's material on the WinUI host, as the Win32 host had it: none, acrylic or the
-    /// blur of what is behind the window, and over it one tint whose alpha is the user's opacity -
-    /// the pages above are clear (Theme.GetSurfaceOpacity), so this tint alone decides how dense
-    /// the glass is. The blur and acrylic carry the tint themselves; Mica and none leave it to a
-    /// layer on the presenter.
+    /// The window's material on the WinUI host, as the Win32 host had it: none, Mica, acrylic or
+    /// the blur of what is behind the window, and over it one tint whose alpha is the user's
+    /// opacity - the pages above are clear (Theme.GetSurfaceOpacity), so this tint alone decides
+    /// how dense the glass is.
+    ///
+    /// Two ways, by the composition engine. On the system one - the fork's default, and what the
+    /// Win32 host's island ran on - it is the Win32 host's way: DWM draws the material (the
+    /// blur-behind accent, or the system backdrop attribute) and the tint is a layer on the
+    /// presenter, which the glass in the app blurs together with the desktop under it, as it was
+    /// made to. On the in-process engine DWM's material never shows and the glass in the app sees
+    /// neither the desktop nor a scroll viewer's content, so the window takes WinUI's system
+    /// backdrops, which carry the tint themselves (ITintedBackdrop) so that the glass does not
+    /// take it in a second time.
     ///
     /// WinUI 2's BackdropMaterial rules still decide when not to use a material: not supported,
     /// high contrast or transparency effects off give a solid colour - the system's background in
@@ -33,10 +44,26 @@ namespace Telegram.Host
     /// HighContrastChanged needs a CoreWindow, and on this host it throws "Element not found" -
     /// which took the whole backdrop down with it and left the window on WinUI's own black.
     /// </summary>
-    internal sealed class WindowBackdrop
+    internal sealed unsafe partial class WindowBackdrop
     {
         private static readonly Color LightTint = Color.FromArgb(255, 243, 243, 243);
         private static readonly Color DarkTint = Color.FromArgb(255, 32, 32, 32);
+
+        // The blur-behind tint, AABBGGRR: a near-black at ~11%, as on the Win32 host. The tint
+        // layer on the presenter carries the real colour; this only keeps bright windows behind
+        // from glaring.
+        private const uint BlurTintDark = 0x1C121212;
+        private const uint BlurTintLight = 0x1CF3F3F3;
+
+        private const nuint SubclassId = 0x57424B44; // "WBKD"
+        private const uint WM_DPICHANGED = 0x02E0;
+        private const uint WM_EXITSIZEMOVE = 0x0232;
+        private const uint WM_WINDOWPOSCHANGED = 0x0047;
+        private const uint SWP_SHOWWINDOW = 0x0040;
+
+        // Every live backdrop by its HWND, for the window procedure to find after a drag or a
+        // change of scale.
+        private static readonly Dictionary<IntPtr, WindowBackdrop> _windows = new();
 
         private readonly Window _window;
         private readonly IntPtr _hwnd;
@@ -47,8 +74,12 @@ namespace Telegram.Host
         private readonly UISettings _settings = new();
         private readonly Microsoft.UI.System.ThemeSettings _theme;
 
+        // Read once: the engine is chosen per process, before the first window.
+        private readonly bool _system = Program.UsesSystemCompositor;
+
         private WindowMaterial _material = WindowMaterial.None;
         private bool _active;
+        private bool _blurDark;
 
         // One brush for the life of the window, recoloured rather than replaced: the opacity slider
         // moves it on every step.
@@ -72,6 +103,15 @@ namespace Telegram.Host
             AppearanceSettings.BackgroundOpacityChanged += OnMaterialChanged;
             GlassHub.WindowChanged += OnMaterialChanged;
 
+            if (_system)
+            {
+                _windows[hwnd] = this;
+                SetWindowSubclass(hwnd, &WindowProc, SubclassId, 0);
+
+                // Set before the window is first shown, the accent does not survive the showing.
+                _presenter.Loaded += OnPresenterLoaded;
+            }
+
             // GlassHub's values for the monitor this window is on (the first window is the main one,
             // which the app-wide values follow).
             GlassHub.Register(hwnd, _queue);
@@ -88,7 +128,69 @@ namespace Telegram.Host
             AppearanceSettings.BackgroundOpacityChanged -= OnMaterialChanged;
             GlassHub.WindowChanged -= OnMaterialChanged;
 
+            _presenter.Loaded -= OnPresenterLoaded;
+
+            if (_windows.Remove(_hwnd))
+            {
+                RemoveWindowSubclass(_hwnd, &WindowProc, SubclassId);
+            }
+
             GlassHub.Unregister(_hwnd);
+        }
+
+        // DWM sometimes drops the blur-behind accent when the window is dragged across monitors or
+        // changes scale, leaving a flat tint, and one set before the window is shown does not
+        // survive the showing. Turning it off and on again brings it back.
+        [UnmanagedCallersOnly(CallConvs = new[] { typeof(CallConvStdcall) })]
+        private static IntPtr WindowProc(IntPtr hwnd, uint msg, IntPtr wParam, IntPtr lParam, nuint id, nuint data)
+        {
+            var result = DefSubclassProc(hwnd, msg, wParam, lParam);
+
+            if (_windows.TryGetValue(hwnd, out var backdrop))
+            {
+                if (msg is WM_EXITSIZEMOVE or WM_DPICHANGED)
+                {
+                    backdrop.Refresh();
+                }
+                else if (msg == WM_WINDOWPOSCHANGED && (((WINDOWPOS*)lParam)->flags & SWP_SHOWWINDOW) != 0)
+                {
+                    backdrop.RefreshLater();
+                }
+            }
+
+            return result;
+        }
+
+        [StructLayout(LayoutKind.Sequential)]
+        private struct WINDOWPOS
+        {
+            public IntPtr hwnd;
+            public IntPtr hwndInsertAfter;
+            public int x;
+            public int y;
+            public int cx;
+            public int cy;
+            public uint flags;
+        }
+
+        private void OnPresenterLoaded(object sender, RoutedEventArgs e)
+        {
+            _presenter.Loaded -= OnPresenterLoaded;
+            RefreshLater();
+        }
+
+        // After whatever the showing still does on this pass.
+        private void RefreshLater()
+        {
+            _queue?.TryEnqueue(DispatcherQueuePriority.Low, Refresh);
+        }
+
+        private void Refresh()
+        {
+            if (_active && _material == WindowMaterial.BlurBehind)
+            {
+                ApplyBlur(true);
+            }
         }
 
         private void OnMaterialChanged(object sender, EventArgs args)
@@ -123,8 +225,8 @@ namespace Telegram.Host
         private void Update()
         {
             // Before the backdrop, and whether or not it is on: this colours the frame DWM still
-            // draws. Left alone it follows the system theme, so an app forced to dark against a
-            // light system would get a light frame.
+            // draws, and the blur's tint. Left alone it follows the system theme, so an app forced
+            // to dark against a light system would get a light frame.
             var dark = _presenter.ActualTheme == ElementTheme.Dark;
             Win32.SetDarkMode(_hwnd, dark);
 
@@ -138,8 +240,10 @@ namespace Telegram.Host
                 material = WindowMaterial.None;
             }
 
-            if (material != _material)
+            // Blur-behind is also applied again when the theme flips, since its tint follows it.
+            if (material != _material || (_system && material == WindowMaterial.BlurBehind && dark != _blurDark))
             {
+                _blurDark = dark;
                 _active = Apply(material) && material != WindowMaterial.None;
                 _material = _active ? material : WindowMaterial.None;
             }
@@ -156,11 +260,10 @@ namespace Telegram.Host
             Win32.SetCornerPreference(_hwnd, glass.CornerPreference ?? 0);
             Win32.SetBorderColor(_hwnd, glass.BorderColor ?? 0xFFFFFFFF);
 
-            // The tint goes down into the backdrop where the backdrop takes it, so the app's own
-            // glass, which blurs what the app draws behind it, does not take the tint in a second
-            // time; see BlurBackdrop. The presenter draws it only over Mica and with no material.
+            // On the in-process engine the tint goes down into the backdrop where the backdrop
+            // takes it, so the app's glass does not take it in a second time; see BlurBackdrop.
             Brush background = _background;
-            if (_active && _window.SystemBackdrop is ITintedBackdrop tinted)
+            if (!_system && _active && _window.SystemBackdrop is ITintedBackdrop tinted)
             {
                 tinted.Tint = color;
                 background = _clear;
@@ -172,15 +275,62 @@ namespace Telegram.Host
             }
         }
 
-        private static bool IsSupported(WindowMaterial material) => material switch
+        private bool IsSupported(WindowMaterial material) => material switch
         {
-            WindowMaterial.Mica or WindowMaterial.MicaAlt => MicaController.IsSupported(),
-            // The blur is what acrylic is made of, so it goes wherever acrylic does.
-            WindowMaterial.Acrylic or WindowMaterial.BlurBehind => DesktopAcrylicController.IsSupported(),
+            WindowMaterial.Mica or WindowMaterial.MicaAlt => _system ? Win32.IsBackdropTypeSupported(Win32.DWMSBT_MAINWINDOW) : MicaController.IsSupported(),
+            WindowMaterial.Acrylic => _system ? Win32.IsBackdropTypeSupported(Win32.DWMSBT_TRANSIENTWINDOW) : DesktopAcrylicController.IsSupported(),
+            // The accent policy is older than Mica and works on Windows 10 as well; the host
+            // backdrop goes wherever acrylic does.
+            WindowMaterial.BlurBehind => _system || DesktopAcrylicController.IsSupported(),
             _ => false
         };
 
         private bool Apply(WindowMaterial material)
+        {
+            return _system ? ApplySystem(material) : ApplyInProcess(material);
+        }
+
+        // The Win32 host's way: DWM draws the material behind a window whose content is clear.
+        private bool ApplySystem(WindowMaterial material)
+        {
+            // Nothing drawn by the framework under the content, so that what DWM puts behind the
+            // window shows through it.
+            if (_window.SystemBackdrop is not ClearBackdrop)
+            {
+                _window.SystemBackdrop = new ClearBackdrop();
+            }
+
+            // Off first, whatever comes next: the accent and a system backdrop draw on top of each
+            // other if both are left set.
+            if (material != WindowMaterial.BlurBehind)
+            {
+                ApplyBlur(false);
+            }
+
+            switch (material)
+            {
+                case WindowMaterial.Mica:
+                    return Win32.SetBackdrop(_hwnd, Win32.DWMSBT_MAINWINDOW);
+                case WindowMaterial.MicaAlt:
+                    return Win32.SetBackdrop(_hwnd, Win32.DWMSBT_TABBEDWINDOW);
+                case WindowMaterial.Acrylic:
+                    return Win32.SetBackdrop(_hwnd, Win32.DWMSBT_TRANSIENTWINDOW);
+                case WindowMaterial.BlurBehind:
+                    Win32.SetBackdrop(_hwnd, Win32.DWMSBT_NONE);
+                    return ApplyBlur(true);
+                default:
+                    Win32.SetBackdrop(_hwnd, Win32.DWMSBT_NONE);
+                    return true;
+            }
+        }
+
+        private bool ApplyBlur(bool enabled)
+        {
+            return Win32.SetBlurBehind(_hwnd, enabled, _blurDark ? BlurTintDark : BlurTintLight);
+        }
+
+        // WinUI's way, where DWM's material does not show: the framework's system backdrops.
+        private bool ApplyInProcess(WindowMaterial material)
         {
             switch (material)
             {
@@ -217,5 +367,16 @@ namespace Telegram.Host
 
             return dark ? glass.TintDark ?? DarkTint : glass.TintLight ?? LightTint;
         }
+
+        [LibraryImport("comctl32.dll")]
+        [return: MarshalAs(UnmanagedType.Bool)]
+        private static partial bool SetWindowSubclass(IntPtr hwnd, delegate* unmanaged[Stdcall]<IntPtr, uint, IntPtr, IntPtr, nuint, nuint, IntPtr> proc, nuint id, nuint data);
+
+        [LibraryImport("comctl32.dll")]
+        [return: MarshalAs(UnmanagedType.Bool)]
+        private static partial bool RemoveWindowSubclass(IntPtr hwnd, delegate* unmanaged[Stdcall]<IntPtr, uint, IntPtr, IntPtr, nuint, nuint, IntPtr> proc, nuint id);
+
+        [LibraryImport("comctl32.dll")]
+        private static partial IntPtr DefSubclassProc(IntPtr hwnd, uint msg, IntPtr wParam, IntPtr lParam);
     }
 }

@@ -294,9 +294,52 @@ namespace Telegram.Host
             return DwmSetWindowAttribute(hwnd, DWMWA_MICA_EFFECT, ref legacy, sizeof(int)) >= 0;
         }
 
-        // SetWindowCompositionAttribute, for the e2e driver's accent experiments. The window's own
-        // blur no longer goes through it: on the WinUI host the accent never shows (BlurBackdrop).
+        // SetWindowCompositionAttribute. BLURBEHIND (3) rather than ACRYLICBLURBEHIND (4): the
+        // acrylic accent drops its blur on a drag or a monitor change and leaves a flat tint.
+        // On the WinUI host it shows only with the system composition engine, as it did on the
+        // Win32 host's island; on the in-process engine the window stays black under it.
         public const int WCA_ACCENT_POLICY = 19;
+        public const int ACCENT_DISABLED = 0;
+        public const int ACCENT_ENABLE_BLURBEHIND = 3;
+
+        /// <summary>
+        /// A live blur of whatever is behind the window, not just the wallpaper. Turned off and on
+        /// again every time, because that is what makes DWM restart a blur that got stuck.
+        /// <paramref name="tint"/> is AABBGGRR.
+        /// </summary>
+        public static unsafe bool SetBlurBehind(IntPtr hwnd, bool enabled, uint tint)
+        {
+            if (hwnd == IntPtr.Zero)
+            {
+                return false;
+            }
+
+            static bool Apply(IntPtr hwnd, int state, uint color)
+            {
+                var accent = new ACCENT_POLICY
+                {
+                    AccentState = state,
+                    // No flags: with 2 (draw the gradient colour) Windows 11 paints the tint
+                    // opaque and the blur never shows. The tint layer on the presenter does that
+                    // job instead, at the user's opacity.
+                    AccentFlags = 0,
+                    GradientColor = color
+                };
+
+                var data = new WINDOWCOMPOSITIONATTRIBDATA
+                {
+                    Attrib = WCA_ACCENT_POLICY,
+                    Data = (IntPtr)(&accent),
+                    SizeOfData = sizeof(ACCENT_POLICY)
+                };
+
+                return SetWindowCompositionAttribute(hwnd, ref data);
+            }
+
+            var disabled = Apply(hwnd, ACCENT_DISABLED, 0);
+            return enabled ? Apply(hwnd, ACCENT_ENABLE_BLURBEHIND, tint) : disabled;
+        }
+
 
         public const uint WS_OVERLAPPEDWINDOW = 0x00CF0000;
         public const uint WS_THICKFRAME = 0x00040000;

@@ -65,10 +65,13 @@ namespace Telegram.Services.Settings
         }
 
         // WinUI only, and read once at startup: the composition engine is chosen per process.
+        // On by default in the fork: the glass is made for it. On the in-process engine a blur in
+        // the app sees neither the desktop nor what a scroll viewer holds - the messages under the
+        // capsule header showed sharp through it - and DWM's blur-behind never shows.
         private bool? _useSystemCompositor;
         public bool UseSystemCompositor
         {
-            get => _useSystemCompositor ??= GetValueOrDefault("UseSystemCompositor", false);
+            get => _useSystemCompositor ??= GetValueOrDefault("UseSystemCompositor", true);
             set => AddOrUpdateValue(ref _useSystemCompositor, "UseSystemCompositor", value);
         }
 
