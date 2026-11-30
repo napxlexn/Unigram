@@ -183,11 +183,23 @@ namespace Telegram.Common
                     _serviceOriginal[brush] = original = brush.TintColor;
                 }
 
-                brush.TintColor = kind == GlassKind.Original
+                var tint = kind == GlassKind.Original
                     ? original
                     : Glass.Resolve(kind, theme != "Light").Tint ?? original;
+
+                // The pills' text is white and they float over the messages - the date over the
+                // history, a birthday or a join between the bubbles - so a thin glass let the text
+                // passing under them read through theirs. Never thinner than half.
+                if (kind != GlassKind.Original && tint.A < ServiceMinimumAlpha)
+                {
+                    tint.A = ServiceMinimumAlpha;
+                }
+
+                brush.TintColor = tint;
             }
         }
+
+        private const byte ServiceMinimumAlpha = 0x80;
 
         private static IEnumerable<(string Theme, SolidGaussianBrush Brush)> FindServiceBrushes()
         {

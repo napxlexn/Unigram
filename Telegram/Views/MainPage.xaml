@@ -606,8 +606,11 @@
                                         </controls:ChatFoldersNavView>
                                     </Grid>
                                 </Border>
+                                <!-- Glass like the channel footer's rather than the card fill, a
+                                     white at 5%: the chat list scrolls under these cards, and
+                                     their text has to stay readable over it. -->
                                 <controls:SlidePanel x:Name="BannerMaster"
-                                                     CardBackground="{ThemeResource CardBackgroundFillColorDefaultBrush}"
+                                                     CardBackground="{ThemeResource ChatFooterGlassBrush}"
                                                      CardCornerRadius="16"
                                                      SizeChanged="BannerMaster_SizeChanged"
                                                      Margin="16,4,16,0">
