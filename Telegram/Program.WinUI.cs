@@ -113,6 +113,10 @@ namespace Telegram
 
             Toast.RegisterApplication();
 
+            // Collects when kernel handles or, for a while of use, allocations pile up, rather than
+            // whenever the runtime gets to it: the wrappers hold handles in this process and in dwm.
+            Telegram.Host.HandleCollector.Start();
+
             EnableOptionalChanges();
 
             // The system compositor instead of the in-process one, chosen once per process and
