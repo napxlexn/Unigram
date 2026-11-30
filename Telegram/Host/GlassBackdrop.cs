@@ -6,6 +6,8 @@
 //
 
 using System;
+using Microsoft.Graphics.Canvas;
+using Microsoft.Graphics.Canvas.Effects;
 using Microsoft.UI.Composition.SystemBackdrops;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Media;
@@ -13,22 +15,38 @@ using Microsoft.UI.Xaml.Media;
 namespace Telegram.Host
 {
     /// <summary>
+    /// A window backdrop that carries the window's tint itself, so that nothing in the app's own
+    /// tree has to: see <see cref="WindowBackdrop"/>.
+    /// </summary>
+    internal interface ITintedBackdrop
+    {
+        /// <summary>
+        /// The window's tint, its alpha the user's background opacity.
+        /// </summary>
+        Windows.UI.Color Tint { set; }
+    }
+
+    /// <summary>
     /// Desktop acrylic that stays alive when the window is not the active one. The framework's own
     /// DesktopAcrylicBackdrop follows the window's activation and turns solid when it loses it;
     /// here the configuration claims input is active for good, so the glass behind the chats does
-    /// not flick to a flat colour each time another window is clicked. With <c>clear</c> the tint
-    /// and luminosity layers are off as well, which leaves only the blur of what is behind.
+    /// not flick to a flat colour each time another window is clicked. The window's tint is the
+    /// controller's own.
     /// </summary>
-    internal sealed partial class GlassBackdrop : SystemBackdrop
+    internal sealed partial class GlassBackdrop : SystemBackdrop, ITintedBackdrop
     {
-        private readonly bool _clear;
-
         private DesktopAcrylicController _controller;
         private SystemBackdropConfiguration _configuration;
 
-        public GlassBackdrop(bool clear)
+        private Windows.UI.Color? _tint;
+
+        public Windows.UI.Color Tint
         {
-            _clear = clear;
+            set
+            {
+                _tint = value;
+                ApplyTint();
+            }
         }
 
         protected override void OnTargetConnected(ICompositionSupportsSystemBackdrop connectedTarget, XamlRoot xamlRoot)
@@ -47,12 +65,7 @@ namespace Telegram.Host
             };
 
             _controller = new DesktopAcrylicController();
-
-            if (_clear)
-            {
-                _controller.TintOpacity = 0;
-                _controller.LuminosityOpacity = 0;
-            }
+            ApplyTint();
 
             _controller.SetSystemBackdropConfiguration(_configuration);
             _controller.AddSystemBackdropTarget(connectedTarget);
@@ -68,6 +81,15 @@ namespace Telegram.Host
             }
 
             base.OnTargetDisconnected(disconnectedTarget);
+        }
+
+        private void ApplyTint()
+        {
+            if (_controller != null && _tint is Windows.UI.Color tint)
+            {
+                _controller.TintColor = Windows.UI.Color.FromArgb(255, tint.R, tint.G, tint.B);
+                _controller.TintOpacity = tint.A / 255f;
+            }
         }
 
         // The default configuration follows activation, which is the one thing not wanted here:
@@ -94,9 +116,16 @@ namespace Telegram.Host
     }
 
     /// <summary>
-    /// The blur of what is behind the window and nothing over it - no noise, no luminosity layer,
-    /// no tint, unlike any WinUI material; the tint is the presenter's layer (WindowBackdrop). The
-    /// brush is the system compositor's host backdrop, the blur acrylic itself is built on.
+    /// The blur of what is behind the window with the window's tint over it, and nothing else -
+    /// no noise, no luminosity layer, unlike any WinUI material. The blur is the system
+    /// compositor's host backdrop, the one acrylic itself is built on.
+    ///
+    /// The tint is drawn here rather than by the presenter: the glass in the app blurs what the
+    /// app draws behind it, which is the presenter's background and never the system backdrop,
+    /// and a tint drawn by the presenter went into every piece of glass a second time - glass
+    /// over the empty window came out darker than the window around it, the opposite of glass.
+    /// With the tint down here the glass finds nothing behind it there, and lets the blur and the
+    /// tint through as they are.
     ///
     /// Not DWM's blur-behind accent, which the Win32 host used: on this host it never shows. With
     /// a clear brush here and the accent set the window stayed black under its clear content, and
@@ -105,23 +134,53 @@ namespace Telegram.Host
     /// Needs a system compositor, which needs a Windows.System dispatcher queue on the thread; the
     /// UI thread has only the Windows App SDK one, so a second is made for it once.
     /// </summary>
-    internal sealed partial class BlurBackdrop : SystemBackdrop
+    internal sealed partial class BlurBackdrop : SystemBackdrop, ITintedBackdrop
     {
         [ThreadStatic]
         private static global::Windows.UI.Composition.Compositor _compositor;
 
         [ThreadStatic]
+        private static global::Windows.UI.Composition.CompositionEffectFactory _factory;
+
+        [ThreadStatic]
         private static IntPtr _queueController;
+
+        private global::Windows.UI.Composition.CompositionEffectBrush _brush;
+        private Windows.UI.Color _tint;
+
+        public Windows.UI.Color Tint
+        {
+            set
+            {
+                _tint = value;
+                _brush?.Properties.InsertColor("Tint.Color", value);
+            }
+        }
 
         protected override void OnTargetConnected(ICompositionSupportsSystemBackdrop connectedTarget, XamlRoot xamlRoot)
         {
             base.OnTargetConnected(connectedTarget, xamlRoot);
 
             var compositor = SystemCompositor();
-            if (compositor != null)
+            if (compositor == null)
             {
-                connectedTarget.SystemBackdrop = compositor.CreateHostBackdropBrush();
+                return;
             }
+
+            if (_factory == null)
+            {
+                var effect = new CompositeEffect { Mode = CanvasComposite.SourceOver };
+                effect.Sources.Add(new global::Windows.UI.Composition.CompositionEffectSourceParameter("Backdrop"));
+                effect.Sources.Add(new ColorSourceEffect { Name = "Tint", Color = default });
+
+                _factory = compositor.CreateEffectFactory(effect, new[] { "Tint.Color" });
+            }
+
+            _brush = _factory.CreateBrush();
+            _brush.SetSourceParameter("Backdrop", compositor.CreateHostBackdropBrush());
+            _brush.Properties.InsertColor("Tint.Color", _tint);
+
+            connectedTarget.SystemBackdrop = _brush;
         }
 
         protected override void OnTargetDisconnected(ICompositionSupportsSystemBackdrop disconnectedTarget)
@@ -129,6 +188,7 @@ namespace Telegram.Host
             var brush = disconnectedTarget.SystemBackdrop;
             disconnectedTarget.SystemBackdrop = null;
             brush?.Dispose();
+            _brush = null;
 
             base.OnTargetDisconnected(disconnectedTarget);
         }

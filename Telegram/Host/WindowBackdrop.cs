@@ -17,9 +17,10 @@ namespace Telegram.Host
 {
     /// <summary>
     /// The window's material on the WinUI host, as the Win32 host had it: none, acrylic or the
-    /// blur of what is behind the window, and over it one tint layer on the presenter whose alpha
-    /// is the user's opacity - the pages above are clear (Theme.GetSurfaceOpacity), so this layer
-    /// alone decides how dense the glass is.
+    /// blur of what is behind the window, and over it one tint whose alpha is the user's opacity -
+    /// the pages above are clear (Theme.GetSurfaceOpacity), so this tint alone decides how dense
+    /// the glass is. The blur and acrylic carry the tint themselves; Mica and none leave it to a
+    /// layer on the presenter.
     ///
     /// WinUI 2's BackdropMaterial rules still decide when not to use a material: not supported,
     /// high contrast or transparency effects off give a solid colour - the system's background in
@@ -52,6 +53,9 @@ namespace Telegram.Host
         // One brush for the life of the window, recoloured rather than replaced: the opacity slider
         // moves it on every step.
         private readonly SolidColorBrush _background = new();
+
+        // Where the backdrop carries the tint: nothing to draw, but still hit-testable.
+        private readonly SolidColorBrush _clear = new(Windows.UI.Color.FromArgb(0, 0, 0, 0));
 
         public WindowBackdrop(Window window, IntPtr hwnd, WindowPresenter presenter)
         {
@@ -152,9 +156,19 @@ namespace Telegram.Host
             Win32.SetCornerPreference(_hwnd, glass.CornerPreference ?? 0);
             Win32.SetBorderColor(_hwnd, glass.BorderColor ?? 0xFFFFFFFF);
 
-            if (_presenter.Background != _background)
+            // The tint goes down into the backdrop where the backdrop takes it, so the app's own
+            // glass, which blurs what the app draws behind it, does not take the tint in a second
+            // time; see BlurBackdrop. The presenter draws it only over Mica and with no material.
+            Brush background = _background;
+            if (_active && _window.SystemBackdrop is ITintedBackdrop tinted)
             {
-                _presenter.Background = _background;
+                tinted.Tint = color;
+                background = _clear;
+            }
+
+            if (_presenter.Background != background)
+            {
+                _presenter.Background = background;
             }
         }
 
@@ -177,7 +191,7 @@ namespace Telegram.Host
                     _window.SystemBackdrop = new MicaBackdrop { Kind = MicaKind.BaseAlt };
                     return true;
                 case WindowMaterial.Acrylic:
-                    _window.SystemBackdrop = new GlassBackdrop(clear: false);
+                    _window.SystemBackdrop = new GlassBackdrop();
                     return true;
                 case WindowMaterial.BlurBehind:
                     _window.SystemBackdrop = new BlurBackdrop();
