@@ -480,6 +480,28 @@ namespace Telegram.Host
                         return "ok=" + SetAccent(hwnd, int.Parse(parts[1]), tint, flags);
                     }
 
+                case "pane":
+                    {
+                        // The side pane, open or closed: "pane 1", "pane 0".
+                        var rootWindow = window.Content as Views.Host.RootWindow;
+                        if (rootWindow == null)
+                        {
+                            Walk(root, element =>
+                            {
+                                rootWindow = element as Views.Host.RootWindow;
+                                return rootWindow != null;
+                            });
+                        }
+
+                        if (rootWindow == null)
+                        {
+                            return "error: no root window";
+                        }
+
+                        rootWindow.IsPaneOpen = parts[1] == "1";
+                        return "ok " + rootWindow.IsPaneOpen;
+                    }
+
                 case "import-original":
                     {
                         // The colour scheme worn in the user's Store install, read out of its
