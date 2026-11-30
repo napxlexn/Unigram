@@ -1,5 +1,8 @@
 # Directory Update Log
 
+## 2026-11-30
+* **update**: WinUI port, step 1: local-build merged into upstream 13.3 (2dc8d1170) on port/winui; Win32 host dropped (upstream f717e396a), tgcalls/webrtc reverts and unigram-request-id.patch retired; glass icons moved to U+F7BE-F7E0 and Telegram.ttf rebuilt; WinUI build fixes (plain XAML type names, DirectX aliases, SupportsWindowMaterials, DispatcherQueue alias in SmoothGlass); handle leak fixed (Direct2D.GlassDevice, SmoothGlass/ContentGlow close their textures on Detach, HandleCollector full GC every 10 min of use, started from Program.WinUI.cs); side pane glass setting dropped; upstream git guard lets merges and .okf Markdown through. Plan: .okf/plans/2026-11-30-winui-port/plan.md
+
 ## 2026-11-17
 * **update**: GlassHub bridge: GlassHub's values are an in-memory layer over the appearance settings, never written to LocalSettings (C-040); HubPresence - own look back when resolved.json is gone 10 s or the agent is stopped 90 s / uninstalled (C-041); HubSync/HubPresence moved to Host/GlassHubSync.cs and run against the vectors shared with DiscordGlass by Telegram.GlassHub.Tests (C-053); resolved.json read with FileShare.ReadWrite|Delete (C-007); per-window values for every window's monitor (C-024)
 

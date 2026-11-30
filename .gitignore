@@ -300,6 +300,9 @@ _Pvt_Extensions
 *.md
 /notes/
 
+# The fork's knowledge bundle is committed, Markdown and all.
+!/.okf/**/*.md
+
 /Telegram.Native.Widgets/Generated Files
 
 # Tools\Screenshots: its captures and the build it stages for Windows Sandbox.
