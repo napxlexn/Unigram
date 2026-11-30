@@ -563,12 +563,21 @@ namespace winrt::Telegram::Native::implementation
 
         auto deadline = GetTickCount64() + timeoutMs;
 
-        while (commits->outstanding.load() > inFlight)
+        while (commits->requested - commits->taken.load() > inFlight)
         {
             auto now = GetTickCount64();
             if (now >= deadline || WaitForSingleObject(commits->completed.get(), static_cast<DWORD>(deadline - now)) != WAIT_OBJECT_0)
             {
-                return commits->outstanding.load() <= inFlight;
+                // An empty commit, one at a time, so that lost completions are not waited for
+                // forever: taken, it accounts for them. A compositor that is not committing at all -
+                // a minimized window, a stalled UI thread - leaves it waiting with the rest, and the
+                // gate shut.
+                if (m_compositor && commits->taken.load() >= commits->probe && SendCommit(m_compositor, commits))
+                {
+                    commits->probe = commits->requested;
+                }
+
+                return commits->requested - commits->taken.load() <= inFlight;
             }
         }
 
@@ -1353,25 +1362,31 @@ namespace winrt::Telegram::Native::implementation
 
         if (m_compositor)
         {
-            // If the composition device already exists, invalidate the rendering device
-            if (m_compositionDevice)
+            // Each on its own: a failure creating the second leaves the first set, and the retry
+            // must replace that one's rendering device rather than create it again.
+            for (auto device : { &m_compositionDevice, &m_textDevice })
             {
-                winrt::com_ptr<abi::ICompositionGraphicsDeviceInterop> compositionGraphicsDeviceInterop{ m_compositionDevice.as<abi::ICompositionGraphicsDeviceInterop>() };
-                result = compositionGraphicsDeviceInterop->SetRenderingDevice(m_d2dDevice.get());
-
-                // Each raises its own RenderingDeviceReplaced, the only signal its owner gets.
-                for (auto const& device : m_graphicsDevices)
+                if (*device)
                 {
-                    device.as<abi::ICompositionGraphicsDeviceInterop>()->SetRenderingDevice(m_d2dDevice.get());
+                    winrt::com_ptr<abi::ICompositionGraphicsDeviceInterop> compositionGraphicsDeviceInterop{ device->as<abi::ICompositionGraphicsDeviceInterop>() };
+                    result = compositionGraphicsDeviceInterop->SetRenderingDevice(m_d2dDevice.get());
+                }
+                else
+                {
+                    auto compositorInterop = m_compositor.as<abi::ICompositorInterop>();
+                    winrt::com_ptr<abi::ICompositionGraphicsDevice> deviceInterop;
+                    ReturnIfFailed(result, compositorInterop->CreateGraphicsDevice(m_d2dDevice.get(), deviceInterop.put()));
+
+                    *device = deviceInterop.as<CompositionGraphicsDevice>();
                 }
             }
-            else
-            {
-                auto compositorInterop = m_compositor.as<abi::ICompositorInterop>();
-                winrt::com_ptr<abi::ICompositionGraphicsDevice> deviceInterop;
-                ReturnIfFailed(result, compositorInterop->CreateGraphicsDevice(m_d2dDevice.get(), deviceInterop.put()));
 
-                m_compositionDevice = deviceInterop.as<CompositionGraphicsDevice>();
+            // Each raises its own RenderingDeviceReplaced, the only signal its owner gets. Not
+            // locked here: HandleDeviceLost already holds m_criticalSection around this call, and
+            // from the constructor there are none yet.
+            for (auto const& device : m_graphicsDevices)
+            {
+                device.as<abi::ICompositionGraphicsDeviceInterop>()->SetRenderingDevice(m_d2dDevice.get());
             }
         }
 
@@ -1424,7 +1439,7 @@ namespace winrt::Telegram::Native::implementation
 
     winrt::Telegram::Native::DirectTextLayout Direct2DDevice::CreateLayout()
     {
-        auto layout = winrt::make_self<DirectTextLayout>(m_compositionDevice, m_dwriteFactory, m_fontCollection, m_systemCollection, hstring(m_monospaceFamily), m_fontChains);
+        auto layout = winrt::make_self<DirectTextLayout>(m_textDevice, m_dwriteFactory, m_fontCollection, m_systemCollection, hstring(m_monospaceFamily), m_fontChains);
         return layout.as<winrt::Telegram::Native::DirectTextLayout>();
     }
 

@@ -448,6 +448,11 @@ namespace winrt::Telegram::Native::implementation
         Compositor m_compositor;
         CompositionEffectFactory m_alphaMaskFactory;
         CompositionGraphicsDevice m_compositionDevice;
+        // Text is kept off m_compositionDevice: an atlas page is freed only once every surface on
+        // it is gone, and the wallpaper's and the glass's surfaces live as long as the chat, so
+        // sharing pages with them pins text that has long been scrolled away. Every pinned page is
+        // a shared texture that dwm.exe holds three handles for (upstream fcf2aafac).
+        CompositionGraphicsDevice m_textDevice{ nullptr };
         // Strong, under m_criticalSection: CompositionGraphicsDevice has no IWeakReferenceSource, and
         // make_weak on it faults.
         std::vector<CompositionGraphicsDevice> m_graphicsDevices;
