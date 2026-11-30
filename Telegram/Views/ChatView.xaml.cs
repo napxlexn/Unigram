@@ -984,6 +984,8 @@ namespace Telegram.Views
                 FooterScrim.Visibility = Visibility.Collapsed;
                 HeaderScrim.Visibility = Visibility.Collapsed;
             }
+
+            UpdateChatHeaderStyle();
         }
 
         public void AnimateEntrance()
@@ -1428,6 +1430,9 @@ namespace Telegram.Views
 
             ViewModel.NavigationService.Window.CharacterReceived += OnCharacterReceived;
 
+            Services.Settings.AppearanceSettings.GlassHeaderChanged += OnGlassHeaderChanged;
+            ActualThemeChanged += OnGlassThemeChanged;
+
             UpdatePageTitle();
             ViewVisibleMessages();
 
@@ -1552,6 +1557,9 @@ namespace Telegram.Views
             ViewModel.NavigationService.Window.VisibilityChanged -= Window_VisibilityChanged;
 
             ViewModel.NavigationService.Window.CharacterReceived -= OnCharacterReceived;
+
+            Services.Settings.AppearanceSettings.GlassHeaderChanged -= OnGlassHeaderChanged;
+            ActualThemeChanged -= OnGlassThemeChanged;
 
             _forumViewModel?.SetChat(null);
 
@@ -2903,7 +2911,7 @@ namespace Telegram.Views
                 composer.Offset = new Vector3();
                 messages.Offset = new Vector3();
 
-                ContentPanel.Margin = new Thickness();
+                ContentPanel.Margin = ContentPanelMargin();
 
                 if (show)
                 {
@@ -2950,7 +2958,7 @@ namespace Telegram.Views
 
             batch.End();
 
-            ContentPanel.Margin = new Thickness(0, -value, 0, 0);
+            ContentPanel.Margin = ContentPanelMargin(top: -value);
         }
 
         #region Context menu
@@ -7264,11 +7272,11 @@ namespace Telegram.Views
 
             if (sendout)
             {
-                ContentPanel.Margin = new Thickness(0, 0, 0, -48);
+                ContentPanel.Margin = ContentPanelMargin(bottom: -48);
             }
             else
             {
-                ContentPanel.Margin = new Thickness(0, -48, 0, 0);
+                ContentPanel.Margin = ContentPanelMargin(top: -48);
             }
 
             void Completed()
@@ -7278,7 +7286,7 @@ namespace Telegram.Views
                 composer.Offset = new Vector3();
                 messagesRoot.Properties.InsertVector3("Translation", Vector3.Zero);
 
-                ContentPanel.Margin = new Thickness();
+                ContentPanel.Margin = ContentPanelMargin();
 
                 // Lands with the collapse below, so the layout pass that shrinks the footer and the
                 // scrim's return to its top reach the same frame.
@@ -7633,13 +7641,14 @@ namespace Telegram.Views
             // The column the messages are laid out in, which every island but the left tabs keeps to.
             // Docked, the chrome spans the whole chat instead.
             var width = adaptive && !merged ? 1024 - 2 * margin : double.PositiveInfinity;
+            _islandsWidth = width;
 
             Header.Margin = new Thickness(margin, margin, margin, 0);
             Header.MaxWidth = width;
             HeaderCard.CornerRadius = new CornerRadius(surface);
             HeaderCard.BorderThickness = merged ? new Thickness(0, 0, 0, 1) : new Thickness();
             HeaderShadow.RadiusX = HeaderShadow.RadiusY = surface;
-            _headerShadow.IsVisible = !merged;
+            _headerShadow.IsVisible = !merged && !_headerGlass;
             _headerShadow.Invalidate();
 
             // It spans the whole header, so it is the header's surface rather than one of its buttons.
@@ -7654,7 +7663,7 @@ namespace Telegram.Views
             ClipperOuter.MaxWidth = width;
             ClipperOuter.LeadingSpacing = _islandSpacing;
             ClipperOuter.CardCornerRadius = card;
-            ClipperOuter.IsCardShadowVisible = !merged;
+            ClipperOuter.IsCardShadowVisible = !merged && !_headerGlass;
             UpdateForumLeftInset(_forumPlacement == ForumPlacement.Left);
 
             HeaderScrim.MaxWidth = width + 2 * margin;
@@ -7688,7 +7697,124 @@ namespace Telegram.Views
             ReplyMarkupPanel.Margin = new Thickness(margin, -margin - surface, margin, margin);
 
             MessagesStickyPhoto.MaxWidth = adaptive ? 1024 : double.PositiveInfinity;
+
+            UpdateChatHeaderStyle();
         }
+
+        #region Glass header
+
+        // The fork's header styles over upstream's islands. Every style wears the glass - the
+        // header island through SmoothGlass, the card of bars under it through a glass brush on
+        // the card the panel already clips and animates, so its slides and fades are upstream's
+        // own - and all but the original let the messages go on under it.
+        private bool _headerGlass;
+        private float _headerInset;
+        private double _islandsWidth = double.PositiveInfinity;
+
+        // What the template gives them, which a style without glass puts back.
+        private Brush _headerCardBackground;
+        private Brush _cardBackground;
+
+        private void OnGlassHeaderChanged(object sender, EventArgs e)
+        {
+            this.BeginOnUIThread(UpdateChatHeaderStyle);
+        }
+
+        // The glass tints are per theme.
+        private void OnGlassThemeChanged(FrameworkElement sender, object args)
+        {
+            UpdateChatHeaderStyle();
+        }
+
+        /// <summary>
+        /// The chat header as <see cref="Services.Settings.AppearanceSettings.ChatHeaderStyle"/>
+        /// wants it. Original is upstream's islands with the glass as their skin. Capsule lets the
+        /// messages under the header island: the panel that holds them reaches up behind it, and
+        /// the header's height joins the bars' in the space the history keeps clear at its top,
+        /// so the first message still starts below it. Glass does the same with the header edge
+        /// to edge; fading glass keeps upstream's scrim, which fades the messages in below.
+        /// </summary>
+        private void UpdateChatHeaderStyle()
+        {
+            if (ViewModel == null)
+            {
+                return;
+            }
+
+            _headerCardBackground ??= HeaderCard.Background;
+            _cardBackground ??= ClipperOuter.CardBackground;
+
+            var preview = FromPreview || ViewModel.IsSavedMessagesTab;
+            var style = preview || Header.Visibility != Visibility.Visible
+                ? Services.Settings.ChatHeaderStyle.Original
+                : AppSettings.Appearance.ChatHeaderStyle;
+
+            var dark = ActualTheme != ElementTheme.Light;
+            var kind = AppSettings.Appearance.ChatHeaderGlass is var chosen && chosen != Services.Settings.GlassKind.Original
+                ? chosen
+                : Services.Settings.GlassKind.Frosted;
+
+            var full = style == Services.Settings.ChatHeaderStyle.Glass;
+
+            // Edge to edge for the glass style; the islands' own place otherwise.
+            Header.Margin = full ? new Thickness() : new Thickness(_islandMargin, _islandMargin, _islandMargin, 0);
+            Header.MaxWidth = full ? double.PositiveInfinity : _islandsWidth;
+            HeaderCard.CornerRadius = new CornerRadius(full || _islandsDocked ? 0 : _islandsRadius);
+
+            SmoothGlass.Attach(HeaderCard, kind, dark, rim: !full && AppSettings.Appearance.RimOnPanels, panel: true);
+            _headerGlass = SmoothGlass.IsAttached(HeaderCard);
+
+            HeaderCard.Background = _headerGlass ? null : _headerCardBackground;
+            ClipperOuter.CardBackground = _headerGlass ? CreateCardGlass(Glass.Resolve(kind, dark), dark) : _cardBackground;
+
+            // A shadow under glass shows through it as a dark smudge.
+            _headerShadow.IsVisible = !_islandsDocked && !_headerGlass && !full;
+            _headerShadow.Invalidate();
+            ClipperOuter.IsCardShadowVisible = !_islandsDocked && !_headerGlass;
+
+            var under = _headerGlass && style != Services.Settings.ChatHeaderStyle.Original;
+            var inset = under ? (float)(Header.Margin.Top + Header.Height) : 0;
+
+            if (!preview)
+            {
+                // The scrim fades the messages in below the header; under the glass they are
+                // meant to show, except in the style that fades them on purpose.
+                HeaderScrim.Visibility = under && style != Services.Settings.ChatHeaderStyle.FadingGlass
+                    ? Visibility.Collapsed
+                    : Visibility.Visible;
+            }
+
+            if (_headerInset != inset)
+            {
+                _headerInset = inset;
+                ContentPanel.Margin = ContentPanelMargin();
+                UpdateMessagesHeaderPadding();
+            }
+        }
+
+        // The panel of messages reaches up behind the header by its inset; the composer's own
+        // animations move it from there.
+        private Thickness ContentPanelMargin(double top = 0, double bottom = 0)
+        {
+            return new Thickness(0, top - _headerInset, 0, bottom);
+        }
+
+        /// <summary>
+        /// The card of bars in glass: a brush, so that it fills whatever shape the panel's
+        /// animated clip gives the card, with no layout of its own to fall behind.
+        /// </summary>
+        private static Brush CreateCardGlass(GlassSpec spec, bool dark)
+        {
+            var solid = dark ? Color.FromArgb(0xFF, 0x20, 0x20, 0x20) : Color.FromArgb(0xFF, 0xF3, 0xF3, 0xF3);
+            var tint = spec.Tint ?? Color.FromArgb(0, 0, 0, 0);
+            var blur = Glass.ScaleBlur(spec.Blur);
+
+            return blur > 0
+                ? new SolidGaussianBrush { TintColor = tint, FallbackColor = solid, BlurAmount = blur, Saturation = spec.Saturation }
+                : new SolidColorBrush(tint.A == 0 ? solid : tint);
+        }
+
+        #endregion
 
         public void UpdateAutocomplete(Chat chat, IAutocompleteCollection collection)
         {
@@ -8381,7 +8507,8 @@ namespace Telegram.Views
             UpdateNewestOldestItemAsFooterHeader(_newestItemAsFooterNeeded, ViewModel.IsNewestSliceLoaded, ref _newestItem, ref _newestItemAsFooter, ^1, clear);
         }
 
-        public float AnimatedHeight => ClipperOuter.Visibility == Visibility.Visible
+        // The header's own height too where the messages go on under its glass.
+        public float AnimatedHeight => _headerInset + (ClipperOuter.Visibility == Visibility.Visible
             ? GroupCall.AnimatedHeight
             + JoinRequests.AnimatedHeight
             + TranslateHeader.AnimatedHeight
@@ -8392,7 +8519,7 @@ namespace Telegram.Views
             + Sponsored.AnimatedHeight
             + (_forumPlacement == ForumPlacement.Top ? ForumIslandHeight : 0)
             + (ClipperOuter.IsEmpty ? 0 : (float)ClipperOuter.LeadingSpacing)
-            : 0;
+            : 0);
 
         public bool HasMessagesPadding => _messagesHeaderRootPadding > 0;
 

@@ -81,6 +81,12 @@ namespace Telegram.Controls.Media
             attachment.Update(host);
         }
 
+        /// <summary>
+        /// Whether <see cref="Attach"/> left glass on the host: it leaves none for the original
+        /// kind, and the host's own background is then all there is.
+        /// </summary>
+        public static bool IsAttached(Border host) => host?.Tag is Attachment;
+
         public static void Detach(Border host)
         {
             if (host?.Tag is Attachment attachment)

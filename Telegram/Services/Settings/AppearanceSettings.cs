@@ -1512,12 +1512,13 @@ namespace Telegram.Services.Settings
             set => AddOrUpdateValue(ref _headerStyle, "HeaderStyle", (int)value);
         }
 
-        // The chat header: the original translucent bar, glass the messages scroll under, glass
-        // that fades out downwards, or a floating glass capsule.
+        // The chat header: upstream's islands in glass (original), glass the messages scroll under
+        // edge to edge, the same fading out downwards, or the floating glass capsule - the fork's
+        // own look, and so what an install that never chose starts with.
         private static int? _chatHeaderStyle;
         public ChatHeaderStyle ChatHeaderStyle
         {
-            get => (ChatHeaderStyle)(_chatHeaderStyle ??= GetValueOrDefault("ChatHeaderStyle", (int)ChatHeaderStyle.Original));
+            get => (ChatHeaderStyle)(_chatHeaderStyle ??= GetValueOrDefault("ChatHeaderStyle", (int)ChatHeaderStyle.Capsule));
             set => AddOrUpdateValue(ref _chatHeaderStyle, "ChatHeaderStyle", (int)value);
         }
 
