@@ -7517,7 +7517,9 @@ namespace Telegram.Views
             UpdateIslands(radius, AppSettings.IsAdaptiveWideEnabled);
 
             // Docked, the composer is flush with the sides of the chat, and only its buttons keep the radius.
-            var surface = _islandsDocked ? 0 : radius;
+            // The fork's composer styles take the composer's own node of the roundness tree, as the
+            // fork always had them; upstream's island takes upstream's radius.
+            var surface = _islandsDocked ? 0 : ComposerSurfaceRadius(radius);
 
             if (surface == _textAreaRadius && radius == _textAreaButtonRadius && !force)
             {
@@ -7758,7 +7760,12 @@ namespace Telegram.Views
 
             var full = style == Services.Settings.ChatHeaderStyle.Glass;
             var capsule = style == Services.Settings.ChatHeaderStyle.Capsule;
-            var radius = full || _islandsDocked ? 0 : _islandsRadius;
+
+            // The fork's styles take the chat header's node of the roundness tree, as the fork
+            // always had them; upstream's islands take upstream's radius.
+            var radius = full || _islandsDocked
+                ? 0
+                : style == Services.Settings.ChatHeaderStyle.Original ? _islandsRadius : AppSettings.Appearance.GetRadius(Services.Settings.RadiusTree.ChatHeader);
 
             // Edge to edge for the glass style; the islands' own place otherwise.
             Header.Margin = full ? new Thickness() : new Thickness(_islandMargin, _islandMargin, _islandMargin, 0);
@@ -7788,6 +7795,7 @@ namespace Telegram.Views
 
             CapsuleGlass.Visibility = joined ? Visibility.Visible : Visibility.Collapsed;
             UpdateCapsuleGlass(joined);
+            UpdateCapsuleRows(joined, radius);
 
             if (!_capsuleClipHooked)
             {
@@ -7829,6 +7837,54 @@ namespace Telegram.Views
 
         // How far the bars sit inside the capsule's sides, and how much glass it keeps below them.
         private const float CapsuleInset = 4;
+
+        private static int ComposerSurfaceRadius(int islands)
+        {
+            return AppSettings.Appearance.InputStyle == Services.Settings.InputStyle.Original
+                ? islands
+                : AppSettings.Appearance.GetRadius(Services.Settings.RadiusTree.Composer);
+        }
+
+        /// <summary>
+        /// Inside the capsule every row is the same pill - the header's and each bar's under it -
+        /// inset from the capsule's sides by the same 4 px, on its radius less that inset, and
+        /// what the pointer lights fills that shape. The buttons on either side of the header
+        /// come in to the bars' edge and take the row's height, so the header's "more" button and
+        /// the translate bar's stand on one vertical and light up alike.
+        /// </summary>
+        private void UpdateCapsuleRows(bool joined, double radius)
+        {
+            var inset = joined ? CapsuleInset : 0;
+
+            HeaderLeft.Margin = new Thickness(inset, inset, 0, inset);
+            Options.Margin = new Thickness(0, inset, inset, inset);
+            Profile.Margin = new Thickness(inset);
+            Profile.CornerRadius = new CornerRadius(Math.Max(0, radius - inset));
+
+            // One radius for every button on the rows - the capsule's less the inset, as the rows
+            // have - each held to its own height, so they light up alike.
+            var rowHeight = Header.Height - inset * 2;
+            var buttonRadius = Math.Max(4, radius - inset);
+
+            foreach (var button in LinqToVisualTree.TreeExtensions.Descendants<Control>(Options).Concat(new Control[] { BackButton }))
+            {
+                if (button is GlyphButton or MoreButton or GlyphToggleButton or Telegram.Controls.BackButton)
+                {
+                    if (joined)
+                    {
+                        button.Height = rowHeight;
+                        button.CornerRadius = new CornerRadius(Math.Min(buttonRadius, rowHeight / 2));
+                    }
+                    else
+                    {
+                        button.ClearValue(HeightProperty);
+                    }
+                }
+            }
+
+            TranslateHeader.UpdateButtonRadius(joined ? buttonRadius : double.NaN);
+            UpdateProfilePadding();
+        }
 
         private float _barsInset;
         private ExpressionAnimation _capsuleHeight;
@@ -8181,6 +8237,8 @@ namespace Telegram.Views
                 FooterScrim.Visibility = original ? Visibility.Visible : Visibility.Collapsed;
             }
 
+            // The style decides whose radius the composer takes; applied only if it changed.
+            UpdateTextAreaRadius(false);
             UpdateFooterUnderlay();
         }
 
@@ -8887,7 +8945,16 @@ namespace Telegram.Views
 
         private void Options_SizeChanged(object sender, SizeChangedEventArgs e)
         {
-            Profile.Padding = new Thickness(HeaderLeft.ActualWidth, 0, e.NewSize.Width, 0);
+            UpdateProfilePadding();
+        }
+
+        // The title and the status between the buttons on either side, wherever the capsule puts
+        // the profile's own edges.
+        private void UpdateProfilePadding()
+        {
+            Profile.Padding = new Thickness(
+                Math.Max(0, HeaderLeft.ActualWidth + HeaderLeft.Margin.Left - Profile.Margin.Left), 0,
+                Math.Max(0, Options.ActualWidth + Options.Margin.Right - Profile.Margin.Right), 0);
         }
 
         private void EmptyChat_Click(object sender, RoutedEventArgs e)

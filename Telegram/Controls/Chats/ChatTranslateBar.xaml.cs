@@ -5,6 +5,7 @@
 // file LICENSE or copy at https://www.gnu.org/licenses/gpl-3.0.txt)
 //
 
+using System;
 using System.Collections.Generic;
 using System.Numerics;
 using Telegram.Common;
@@ -147,6 +148,18 @@ namespace Telegram.Controls.Chats
                     _cardRadius = value;
                     UpdateAttach(_isFirst, _isLast);
                 }
+            }
+        }
+
+        /// <summary>
+        /// The radius of the buttons at the end of the bar: a whole pill for infinity, as the
+        /// fork's capsule header has its buttons, or the template's 12 for NaN.
+        /// </summary>
+        public void UpdateButtonRadius(double radius)
+        {
+            foreach (var button in new Control[] { MenuButton, HideButton })
+            {
+                button.CornerRadius = new CornerRadius(double.IsNaN(radius) ? 12 : Math.Min(radius, button.Height / 2));
             }
         }
 
