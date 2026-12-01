@@ -1,6 +1,7 @@
 # Directory Update Log
 
 ## 2026-12-01
+* **update**: WinUI port: composer emoji/GIF/sticker icon - quarter-pixel shift was not crisp enough for the user; at rest the icon font's glyph is shown, the Lottie plays only the morph and crossfades into the glyph over 150 ms (glyphs differ from the Lottie end frames, a cut showed a jump).
 * **update**: WinUI port: composer emoji/GIF/sticker Lottie icon sharpened by a quarter-pixel shift (1.5 px strokes sat centred on pixel centres -> 1 px core + 25% halo both sides; now one hard edge + 50% shoulder, as text); glyph-at-rest variant rejected - font glyphs differ from the Lottie end frames, morph ended in a jump (dc61cedde). Dark band over the composer fixed: inline panel's offsets stayed on the islands' radius while its shadow height took the composer's, so the empty panel read as open (3e277841d).
 
 ## 2026-11-30
