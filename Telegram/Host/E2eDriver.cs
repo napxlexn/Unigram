@@ -387,6 +387,22 @@ namespace Telegram.Host
                         return $"ok {host.VerticalOffset:0}/{host.ScrollableHeight:0}";
                     }
 
+                case "stickertab":
+                    {
+                        // The composer's emoji / GIF / sticker button turns to another icon, as
+                        // when the panel's tab changes: "stickertab Emoji".
+                        var tab = Enum.Parse<Services.Settings.StickersTab>(parts[1]);
+                        Telegram.Controls.Chats.ChatStickerButton button = null;
+                        Walk(root, element => (button = element as Telegram.Controls.Chats.ChatStickerButton) != null);
+                        if (button == null)
+                        {
+                            return "no button";
+                        }
+
+                        button.Source = tab;
+                        return "ok";
+                    }
+
                 case "el":
                     {
                         // Layout state of every element with an x:Name: whether it is shown,

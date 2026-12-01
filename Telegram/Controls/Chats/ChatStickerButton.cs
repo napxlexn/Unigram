@@ -407,6 +407,7 @@ namespace Telegram.Controls.Chats
             visual.RootVisual.Properties.StartAnimation("Progress", progressAnimation);
 
             visual.RootVisual.Scale = new Vector3(0.1f, 0.1f, 0);
+            visual.RootVisual.Offset = new Vector3(PixelShift(), PixelShift(), 0);
 
             if (animate)
             {
@@ -419,6 +420,23 @@ namespace Telegram.Controls.Chats
             }
 
             return visual;
+        }
+
+        // The icons' lines are 1.5 px strokes centred on pixel centres, which lays every straight
+        // line as a full pixel between two quarter-strength ones: a soft line that reads as a
+        // low-resolution icon. Moved by a quarter of a pixel, each line's edge falls on a pixel
+        // boundary instead - one hard edge and a half-strength shoulder, as text is drawn - and
+        // the drawing and its morphs stay as they are. At 200% it takes half a pixel; at scales
+        // that are not whole numbers the lines fall on the grid differently each, and are left.
+        private float PixelShift()
+        {
+            var scale = XamlRoot?.RasterizationScale ?? 1;
+            if (scale != Math.Round(scale))
+            {
+                return 0;
+            }
+
+            return (float)(0.25 * scale % 1 / scale);
         }
 
         private IAnimatedVisualSource2 GetVisual(StickersTab newValue, StickersTab oldValue)
