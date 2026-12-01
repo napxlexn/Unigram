@@ -7535,6 +7535,17 @@ namespace Telegram.Views
 
             InlineShadow.Height = surface * 2;
 
+            // The inline results and the bot keyboard tuck under the composer by its radius, and the
+            // shadow's height and offset leave the empty panel exactly that tall, which reads as
+            // closed. All of them take the composer's own radius: with the offset on the islands'
+            // radius and the height on the composer's, the empty panel came out taller than the
+            // radius and its background stood over the composer as a dark band.
+            var margin = _islandMargin;
+
+            InlinePanel.Margin = new Thickness(margin, 0, margin, -surface);
+            InlineShadow.Margin = new Thickness(0, 0, 0, -surface);
+            ReplyMarkupPanel.Margin = new Thickness(margin, -margin - surface, margin, margin);
+
             // Every button here is the composer's 48 tall, so with its radius they are round at the
             // default of 24.
             var button = new CornerRadius(Math.Max(4, radius));
@@ -7695,10 +7706,6 @@ namespace Telegram.Views
             UpdateFooterScrim();
             _footerShadow.IsVisible = !merged;
             UpdateSideButtonsIslands(merged);
-
-            InlinePanel.Margin = new Thickness(margin, 0, margin, -surface);
-            InlineShadow.Margin = new Thickness(0, 0, 0, -surface);
-            ReplyMarkupPanel.Margin = new Thickness(margin, -margin - surface, margin, margin);
 
             MessagesStickyPhoto.MaxWidth = adaptive ? 1024 : double.PositiveInfinity;
 
