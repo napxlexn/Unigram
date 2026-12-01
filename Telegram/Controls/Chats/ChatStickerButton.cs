@@ -5,6 +5,7 @@
 // file LICENSE or copy at https://www.gnu.org/licenses/gpl-3.0.txt)
 //
 
+using Microsoft.Graphics.Canvas.Effects;
 using Microsoft.UI.Xaml.Controls;
 using System;
 using System.Numerics;
@@ -37,16 +38,16 @@ namespace Telegram.Controls.Chats
         private IAnimatedVisual _previous;
         private IAnimatedVisualSource2 _source;
 
-        // The icon at rest: the icon font's glyph, drawn as text is - edges on the pixel grid and
-        // their contrast lifted - like the attach and voice glyphs beside it. The Lottie's shapes,
-        // 1.5 px strokes drawn with plain coverage, stayed soft at 100% however they were placed.
-        // So the Lottie plays only the morph from one icon to the next, and then fades into the
-        // glyph: the glyphs are drawn a little differently from the Lottie's last frames, squarer
-        // and heavier, and a cut from one to the other showed as a jump.
-        private TextBlock _glyph;
-        private Visual _glyphVisual;
+        // The icon is drawn the way text is, every frame of it. Text has two things the Lottie's
+        // shapes have not: edges on the pixel grid, and its antialiasing's contrast lifted - a
+        // half-covered pixel comes out at 70%, as measured on the icon font's glyph of the same
+        // icon. The grid is the quarter-pixel shift below; the contrast is this layer's effect,
+        // which scales the coverage of everything drawn in it. The drawing and its timing are
+        // the Lottie's own from the first frame to the last.
+        private LayerVisual _layer;
+        private bool _layerFailed;
 
-        private static readonly TimeSpan GlyphFade = TimeSpan.FromMilliseconds(150);
+        private const float TextContrast = 1.4f;
 
         public ChatStickerButton()
         {
@@ -324,81 +325,16 @@ namespace Telegram.Controls.Chats
             base.OnApplyTemplate();
 
             Icon = GetTemplateChild(nameof(Icon)) as Border;
-
-            if (IsRuntimeCompatible())
-            {
-                _glyph = GetTemplateChild("ContentPresenter1") as TextBlock;
-                _glyphVisual = _glyph != null ? ElementComposition.GetElementVisual(_glyph) : null;
-            }
+            _layer = null;
 
             OnSourceChanged(Source, StickersTab.None);
-            OnGlyphChanged(GlyphOf(Source));
-        }
-
-        private static string GlyphOf(StickersTab tab)
-        {
-            return tab switch
+            OnGlyphChanged(Source switch
             {
                 StickersTab.Emoji => Icons.Emoji24,
                 StickersTab.Stickers => Icons.Sticker24,
                 StickersTab.Animations => Icons.Gif24,
                 _ => Icons.Sticker24
-            };
-        }
-
-        // The morph has come to rest on the icon: the glyph takes over, faded in over the Lottie's
-        // last frame, or at once when nothing was playing.
-        private void ShowGlyph(StickersTab tab, bool fade)
-        {
-            _glyph.Text = GlyphOf(tab);
-
-            var lottie = _previous;
-            if (fade is false || lottie == null)
-            {
-                _glyphVisual.StopAnimation("Opacity");
-                _glyphVisual.Opacity = 1;
-                RemoveLottie();
-                return;
-            }
-
-            var compositor = _glyphVisual.Compositor;
-
-            var fadeIn = compositor.CreateScalarKeyFrameAnimation();
-            fadeIn.InsertKeyFrame(0, 0);
-            fadeIn.InsertKeyFrame(1, 1);
-            fadeIn.Duration = GlyphFade;
-
-            var fadeOut = compositor.CreateScalarKeyFrameAnimation();
-            fadeOut.InsertKeyFrame(0, 1);
-            fadeOut.InsertKeyFrame(1, 0);
-            fadeOut.Duration = GlyphFade;
-
-            var batch = compositor.CreateScopedBatch(CompositionBatchTypes.Animation);
-            _glyphVisual.StartAnimation("Opacity", fadeIn);
-            lottie.RootVisual.StartAnimation("Opacity", fadeOut);
-            batch.End();
-
-            batch.Completed += (s, args) =>
-            {
-                if (_previous == lottie)
-                {
-                    RemoveLottie();
-                }
-            };
-        }
-
-        private void RemoveLottie()
-        {
-            if (_previous == null)
-            {
-                return;
-            }
-
-            ElementCompositionPreview.SetElementChildVisual(Icon, null);
-            _previous.Dispose();
-            _previous = null;
-            _source = null;
-            _props = null;
+            });
         }
 
         protected override bool IsRuntimeCompatible()
@@ -434,44 +370,79 @@ namespace Telegram.Controls.Chats
             if (IsRuntimeCompatible())
             {
                 var animate = oldValue != StickersTab.None;
-                if (animate is false && _glyph != null)
-                {
-                    ShowGlyph(newValue, false);
-                    return;
-                }
-
                 var previous = _previous;
                 var visual = GetVisual(newValue, oldValue, animate, BootStrapper.Current.Compositor, out var source, out _props);
 
                 _source = source;
                 _previous = visual;
 
-                if (visual == null && _glyph != null)
-                {
-                    _previous = previous;
-                    ShowGlyph(newValue, false);
-                    return;
-                }
-
                 if (Foreground is SolidColorBrush brush)
                 {
-                    source.SetColorProperty("Color_000000", brush.Color);
+                    source?.SetColorProperty("Color_000000", brush.Color);
                 }
 
-                ElementCompositionPreview.SetElementChildVisual(Icon, visual?.RootVisual);
-                previous?.Dispose();
-
-                // The morph starts on the icon the glyph shows, and moves from its first frame.
-                if (_glyphVisual != null)
+                var layer = Layer();
+                if (layer != null)
                 {
-                    _glyphVisual.StopAnimation("Opacity");
-                    _glyphVisual.Opacity = 0;
+                    layer.Children.RemoveAll();
+
+                    if (visual != null)
+                    {
+                        layer.Children.InsertAtTop(visual.RootVisual);
+                    }
                 }
+                else
+                {
+                    ElementCompositionPreview.SetElementChildVisual(Icon, visual?.RootVisual);
+                }
+
+                previous?.Dispose();
             }
             else
             {
-                OnGlyphChanged(GlyphOf(newValue));
+                OnGlyphChanged(newValue switch
+                {
+                    StickersTab.Emoji => Icons.Emoji24,
+                    StickersTab.Stickers => Icons.Sticker24,
+                    StickersTab.Animations => Icons.Gif24,
+                    _ => Icons.Sticker24
+                });
             }
+        }
+
+        private LayerVisual Layer()
+        {
+            if (_layer != null || _layerFailed)
+            {
+                return _layer;
+            }
+
+            try
+            {
+                var compositor = BootStrapper.Current.Compositor;
+
+                var effect = new ColorMatrixEffect
+                {
+                    Source = new CompositionEffectSourceParameter("Content"),
+                    ColorMatrix = new Matrix5x4 { M11 = 1, M22 = 1, M33 = 1, M44 = TextContrast },
+                    ClampOutput = true
+                };
+
+                var layer = compositor.CreateLayerVisual();
+                layer.Size = new Vector2(24, 24);
+                layer.Effect = compositor.CreateEffectFactory(effect).CreateBrush();
+
+                ElementCompositionPreview.SetElementChildVisual(Icon, layer);
+                _layer = layer;
+            }
+            catch (Exception ex)
+            {
+                // Drawn as before, without the lifted contrast.
+                Logger.Error(ex);
+                _layerFailed = true;
+            }
+
+            return _layer;
         }
 
         private IAnimatedVisual GetVisual(StickersTab newValue, StickersTab oldValue, bool animate, Compositor compositor, out IAnimatedVisualSource2 source, out CompositionPropertySet properties)
@@ -509,30 +480,18 @@ namespace Telegram.Controls.Chats
                 animation.Duration = visual.Duration;
                 animation.InsertKeyFrame(1, 1, linearEasing);
 
-                var batch = compositor.CreateScopedBatch(CompositionBatchTypes.Animation);
                 properties.StartAnimation("Progress", animation);
-                batch.End();
-
-                // Unless another change took over meanwhile.
-                batch.Completed += (s, args) =>
-                {
-                    if (_previous == visual && _glyph != null)
-                    {
-                        ShowGlyph(newValue, true);
-                    }
-                };
             }
 
             return visual;
         }
 
-        // The morph's lines are 1.5 px strokes centred on pixel centres, which lays every straight
+        // The icons' lines are 1.5 px strokes centred on pixel centres, which lays every straight
         // line as a full pixel between two quarter-strength ones: a soft line that reads as a
         // low-resolution icon. Moved by a quarter of a pixel, each line's edge falls on a pixel
         // boundary instead - one hard edge and a half-strength shoulder, as text is drawn - and
-        // its last frame lands where the glyph's lines are. At 200% it takes half a pixel; at
-        // scales that are not whole numbers the lines fall on the grid differently each, and are
-        // left.
+        // the drawing and its morphs stay as they are. At 200% it takes half a pixel; at scales
+        // that are not whole numbers the lines fall on the grid differently each, and are left.
         private float PixelShift()
         {
             var scale = XamlRoot?.RasterizationScale ?? 1;
