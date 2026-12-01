@@ -1696,6 +1696,10 @@
                     <Rectangle x:Name="GiftShadow"
                                RadiusX="24"
                                RadiusY="24" />
+                    <!-- The island's glass, behind the button: SmoothGlass draws over what its host holds. -->
+                    <Border x:Name="GiftGlass"
+                            IsHitTestVisible="False"
+                            CornerRadius="24" />
                     <Border x:Name="GiftBackground"
                             Background="{ThemeResource PageSubHeaderBackgroundBrush2}"
                             CornerRadius="24">
@@ -1717,6 +1721,10 @@
                     <Rectangle x:Name="FeedbackShadow"
                                RadiusX="24"
                                RadiusY="24" />
+                    <!-- The island's glass, behind the button: SmoothGlass draws over what its host holds. -->
+                    <Border x:Name="FeedbackGlass"
+                            IsHitTestVisible="False"
+                            CornerRadius="24" />
                     <Border x:Name="FeedbackBackground"
                             Background="{ThemeResource PageSubHeaderBackgroundBrush2}"
                             CornerRadius="24">
@@ -1738,6 +1746,10 @@
                     <Rectangle x:Name="GigagroupInfoShadow"
                                RadiusX="24"
                                RadiusY="24" />
+                    <!-- The island's glass, behind the button: SmoothGlass draws over what its host holds. -->
+                    <Border x:Name="GigagroupInfoGlass"
+                            IsHitTestVisible="False"
+                            CornerRadius="24" />
                     <Border x:Name="GigagroupInfoBackground"
                             Background="{ThemeResource PageSubHeaderBackgroundBrush2}"
                             CornerRadius="24">

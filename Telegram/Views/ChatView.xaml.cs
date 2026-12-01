@@ -315,6 +315,7 @@ namespace Telegram.Views
 
             _sideIslands = new FrameworkElement[] { GiftIsland, FeedbackIsland, GigagroupInfoIsland };
             _sideBackgrounds = new Border[] { GiftBackground, FeedbackBackground, GigagroupInfoBackground };
+            _sideGlasses = new Border[] { GiftGlass, FeedbackGlass, GigagroupInfoGlass };
             _sideShadows = new ThemeShadowEx[]
             {
                 new ThemeShadowEx(GiftShadow, Constants.BubbleElevation),
@@ -6081,6 +6082,10 @@ namespace Telegram.Views
 
         private FrameworkElement[] _sideIslands;
         private Border[] _sideBackgrounds;
+
+        // The islands' glass, each an empty border behind its button, as SmoothGlass wants its
+        // host: on the button's own border it was drawn over the button and hid its glyph.
+        private Border[] _sideGlasses;
         private ThemeShadowEx[] _sideShadows;
 
         private readonly float[] _sideFrom = new float[3];
@@ -6222,9 +6227,10 @@ namespace Telegram.Views
                 FeedbackShadow.RadiusX = FeedbackShadow.RadiusY =
                 GigagroupInfoShadow.RadiusX = GigagroupInfoShadow.RadiusY = radius;
 
-            foreach (var background in _sideBackgrounds)
+            for (int i = 0; i < _sideBackgrounds.Length; i++)
             {
-                background.CornerRadius = new CornerRadius(radius);
+                _sideBackgrounds[i].CornerRadius =
+                    _sideGlasses[i].CornerRadius = new CornerRadius(radius);
             }
 
             foreach (var shadow in _sideShadows)
@@ -8168,20 +8174,20 @@ namespace Telegram.Views
                 TextRoot.Background = new SolidColorBrush(fill);
             }
 
-            // The side buttons' islands in the same glass.
+            // The side buttons' islands in the same glass, on the empty border behind each button.
             for (int i = 0; i < _sideBackgrounds.Length; i++)
             {
-                var background = _sideBackgrounds[i];
+                var glass = _sideGlasses[i];
                 if (original)
                 {
-                    SmoothGlass.Detach(background);
-                    background.Background = _sideOriginals[i];
+                    SmoothGlass.Detach(glass);
                 }
                 else
                 {
-                    SmoothGlass.Attach(background, kind, dark, rim: rim);
-                    background.Background = SmoothGlass.IsAttached(background) ? null : _sideOriginals[i];
+                    SmoothGlass.Attach(glass, kind, dark, rim: rim);
                 }
+
+                _sideBackgrounds[i].Background = SmoothGlass.IsAttached(glass) ? null : _sideOriginals[i];
             }
 
             switch (style)
