@@ -234,6 +234,41 @@ namespace Telegram.Host
                         return "ok " + id;
                     }
 
+                case "channel":
+                    {
+                        // A channel read as a subscriber, not as an admin: its footer is the
+                        // mute button with the side buttons beside it.
+                        if (navigation is not TLNavigationService tl)
+                        {
+                            return "error: no client";
+                        }
+
+                        var skip = parts.Length > 1 ? int.Parse(parts[1]) : 0;
+
+                        async void FindChannel()
+                        {
+                            var list = await tl.ClientService.GetChatListAsync(new Telegram.Td.Api.ChatListMain(), 0, 200);
+                            foreach (var chat in tl.ClientService.GetChats(list?.ChatIds ?? Array.Empty<long>()))
+                            {
+                                if (chat.Type is Telegram.Td.Api.ChatTypeSupergroup { IsChannel: true }
+                                    && tl.ClientService.TryGetSupergroup(chat, out var supergroup)
+                                    && supergroup.Status is Telegram.Td.Api.ChatMemberStatusMember
+                                    && skip-- <= 0)
+                                {
+                                    tl.ClientService.OpenWithoutReading(chat.Id);
+                                    tl.NavigateToChat(chat.Id, force: true);
+                                    Write(line, $"ok {chat.Id}");
+                                    return;
+                                }
+                            }
+
+                            Write(line, "error: none");
+                        }
+
+                        FindChannel();
+                        return "pending";
+                    }
+
                 case "chat":
                     if (navigation is not TLNavigationService service)
                     {
