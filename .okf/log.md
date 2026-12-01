@@ -1,6 +1,7 @@
 # Directory Update Log
 
 ## 2026-12-01
+* **update**: WinUI port: translate bar back under the pinned message (user's call; reverts the order part of 5ab1c7896).
 * **update**: WinUI port: sticker button - glyph-at-rest dropped (user: morphs no longer played as before from first to last frame). The Lottie alone again, drawn like text on every frame: quarter-pixel shift (edges on the grid) + LayerVisual with a ColorMatrix effect scaling coverage x1.4, clamped (half-covered pixel -> 70%); straight lines measure [100%, 70%] like the glyph's [100%, 69%] (3666e0df1).
 * **update**: WinUI port: composer emoji/GIF/sticker icon - quarter-pixel shift was not crisp enough for the user; at rest the icon font's glyph is shown, the Lottie plays only the morph and crossfades into the glyph over 150 ms (glyphs differ from the Lottie end frames, a cut showed a jump).
 * **update**: WinUI port: composer emoji/GIF/sticker Lottie icon sharpened by a quarter-pixel shift (1.5 px strokes sat centred on pixel centres -> 1 px core + 25% halo both sides; now one hard edge + 50% shoulder, as text); glyph-at-rest variant rejected - font glyphs differ from the Lottie end frames, morph ended in a jump (dc61cedde). Dark band over the composer fixed: inline panel's offsets stayed on the islands' radius while its shadow height took the composer's, so the empty panel read as open (3e277841d).
