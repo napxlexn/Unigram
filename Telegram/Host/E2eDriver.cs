@@ -438,6 +438,55 @@ namespace Telegram.Host
                         return "ok";
                     }
 
+                case "gallery":
+                    {
+                        // The newest photo of the open chat in the media viewer, as a click on it.
+                        Telegram.Views.ChatView view = null;
+                        Walk(root, element => (view = element as Telegram.Views.ChatView) != null);
+                        if (view?.ViewModel == null)
+                        {
+                            return "no chat";
+                        }
+
+                        for (int i = view.ViewModel.Items.Count - 1; i >= 0; i--)
+                        {
+                            var message = view.ViewModel.Items[i];
+                            if (message.Content is Telegram.Td.Api.MessagePhoto)
+                            {
+                                view.ViewModel.OpenMedia(message, null);
+                                return "ok " + message.Id;
+                            }
+                        }
+
+                        return "no photo";
+                    }
+
+                case "pel":
+                    {
+                        // An element inside an open popup - the media viewer, a story - by name:
+                        // its centre in client pixels, for hit testing it from outside.
+                        var scale = window.Content.XamlRoot.RasterizationScale;
+                        var found = new List<string>();
+
+                        foreach (var popup in VisualTreeHelper.GetOpenPopupsForXamlRoot(window.Content.XamlRoot))
+                        {
+                            Walk(popup.Child, element =>
+                            {
+                                if (element.Name == parts[1])
+                                {
+                                    var origin = element.TransformToVisual(window.Content).TransformPoint(default);
+                                    var x = (origin.X + element.ActualWidth / 2) * scale;
+                                    var y = (origin.Y + element.ActualHeight / 2) * scale;
+                                    found.Add($"{element.Visibility} {x:0},{y:0} {element.ActualWidth:0}x{element.ActualHeight:0}");
+                                }
+
+                                return false;
+                            });
+                        }
+
+                        return found.Count == 0 ? "none" : string.Join(" | ", found);
+                    }
+
                 case "el":
                     {
                         // Layout state of every element with an x:Name: whether it is shown,
