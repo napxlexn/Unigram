@@ -330,6 +330,12 @@ namespace Telegram.Navigation
             _nonClient.PointerReleased -= OnNonClientPointerReleased;
             _nonClient.PointerExited -= OnNonClientPointerExited;
 
+            if (_titleBar is FrameworkElement titleBar)
+            {
+                titleBar.LayoutUpdated -= OnTitleBarLayoutUpdated;
+                _titleBar = null;
+            }
+
             _inputListener.Release();
 
             _backdrop?.Release();
@@ -709,6 +715,11 @@ namespace Telegram.Navigation
         /// </summary>
         public void SetTitleBar(UIElement titleBar)
         {
+            if (_titleBar is FrameworkElement previous)
+            {
+                previous.LayoutUpdated -= OnTitleBarLayoutUpdated;
+            }
+
             _titleBar = titleBar;
 
             try
@@ -719,9 +730,131 @@ namespace Telegram.Navigation
             {
                 // Not in the tree yet, or the window is going away.
             }
+
+            if (titleBar is FrameworkElement element)
+            {
+                element.LayoutUpdated += OnTitleBarLayoutUpdated;
+            }
+
+            UpdateTitleBarPassthrough();
         }
 
         private UIElement _titleBar;
+
+        private RectInt32[] _titleBarPassthrough = Array.Empty<RectInt32>();
+
+        // Any layout pass may move or show a button over the title bar; nothing is sent to the
+        // framework unless the rects come out different.
+        private void OnTitleBarLayoutUpdated(object sender, object e)
+        {
+            UpdateTitleBarPassthrough();
+        }
+
+        /// <summary>
+        /// WinUI takes the whole title bar element as the window's caption, buttons laid over it
+        /// included, where UWP gives the pointer to whatever XAML draws on top: the media viewer's,
+        /// the stories' and the sign-in pages' back buttons sit over theirs, and a click on them
+        /// only dragged the window. They are reported as passthrough, which wins over the caption.
+        /// </summary>
+        private void UpdateTitleBarPassthrough()
+        {
+            var rects = GetTitleBarButtons(_titleBar as FrameworkElement);
+            if (SameRects(rects, _titleBarPassthrough))
+            {
+                return;
+            }
+
+            _titleBarPassthrough = rects;
+
+            try
+            {
+                if (rects.Length > 0)
+                {
+                    _nonClient.SetRegionRects(NonClientRegionKind.Passthrough, rects);
+                }
+                else
+                {
+                    _nonClient.ClearRegionRects(NonClientRegionKind.Passthrough);
+                }
+            }
+            catch
+            {
+                // The window is going away.
+            }
+        }
+
+        /// <summary>
+        /// The buttons drawn over the title bar element - its later siblings, or ones raised above
+        /// it - in client pixels, cut to the title bar. Only buttons: a page or a frame laid over
+        /// it would take the whole drag region away.
+        /// </summary>
+        private static RectInt32[] GetTitleBarButtons(FrameworkElement titleBar)
+        {
+            if (titleBar?.Parent is not Microsoft.UI.Xaml.Controls.Panel panel || titleBar.XamlRoot is not XamlRoot root || titleBar.ActualWidth <= 0 || titleBar.ActualHeight <= 0)
+            {
+                return Array.Empty<RectInt32>();
+            }
+
+            var scale = root.RasterizationScale;
+            var area = titleBar.TransformToVisual(null).TransformBounds(new Rect(0, 0, (float)titleBar.ActualWidth, (float)titleBar.ActualHeight));
+            var index = panel.Children.IndexOf(titleBar);
+            var z = Microsoft.UI.Xaml.Controls.Canvas.GetZIndex(titleBar);
+
+            System.Collections.Generic.List<RectInt32> rects = null;
+
+            for (int i = 0; i < panel.Children.Count; i++)
+            {
+                if (i == index || panel.Children[i] is not Microsoft.UI.Xaml.Controls.Primitives.ButtonBase button)
+                {
+                    continue;
+                }
+
+                var zIndex = Microsoft.UI.Xaml.Controls.Canvas.GetZIndex(button);
+                if (zIndex < z || (zIndex == z && i < index))
+                {
+                    continue;
+                }
+
+                if (button.Visibility != Visibility.Visible || !button.IsHitTestVisible || button.ActualWidth <= 0 || button.ActualHeight <= 0)
+                {
+                    continue;
+                }
+
+                var bounds = button.TransformToVisual(null).TransformBounds(new Rect(0, 0, (float)button.ActualWidth, (float)button.ActualHeight));
+                bounds.Intersect(area);
+
+                if (bounds.IsEmpty || bounds.Width <= 0 || bounds.Height <= 0)
+                {
+                    continue;
+                }
+
+                (rects ??= new()).Add(new RectInt32(
+                    (int)Math.Round(bounds.X * scale),
+                    (int)Math.Round(bounds.Y * scale),
+                    (int)Math.Round(bounds.Width * scale),
+                    (int)Math.Round(bounds.Height * scale)));
+            }
+
+            return rects?.ToArray() ?? Array.Empty<RectInt32>();
+        }
+
+        private static bool SameRects(RectInt32[] x, RectInt32[] y)
+        {
+            if (x.Length != y.Length)
+            {
+                return false;
+            }
+
+            for (int i = 0; i < x.Length; i++)
+            {
+                if (x[i].X != y[i].X || x[i].Y != y[i].Y || x[i].Width != y[i].Width || x[i].Height != y[i].Height)
+                {
+                    return false;
+                }
+            }
+
+            return true;
+        }
 
         /// <summary>
         /// Measures the drag region again. The framework follows the element's size but not its
