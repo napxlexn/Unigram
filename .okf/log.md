@@ -1,5 +1,8 @@
 # Directory Update Log
 
+## 2026-12-05
+* **update**: WinUI title bar: back buttons laid over a SetTitleBar element (media viewer, stories, sign-in pages) only dragged the window - WinUI takes the whole element as caption. Buttons drawn over it are now reported as passthrough regions (WindowContext.WinUI.UpdateTitleBarPassthrough), kept current on layout. e2e: 'gallery' opens the newest photo, 'pel' finds elements in popups; scratchpad nchit.ps1 hit tests a client point.
+
 ## 2026-12-01
 * **update**: Channel footer: the gift and direct message side buttons showed empty glass - SmoothGlass was attached to the border holding the button, and its child visual draws over the host's content. Each island now has an empty glass border behind its button. e2e: 'channel [n]' opens a channel read as a subscriber.
 * **update**: WinUI port: translate bar back under the pinned message (user's call; reverts the order part of 5ab1c7896).
